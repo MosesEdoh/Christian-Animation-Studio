@@ -25,6 +25,9 @@ const server = app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  if (!process.env.STUDIO_ALLOWED_EMAILS?.trim()) {
+    logger.warn("STUDIO_ALLOWED_EMAILS is not set: any verified account can open the studio.");
+  }
   startMovieTemporaryRecovery();
   startEpisodeTemporaryRecovery();
   void wakeMovieWorker();

@@ -1,3 +1,4 @@
+import { clerkClient } from "@clerk/express";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import express from "express";
@@ -60,6 +61,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   mock.restoreAll();
+  delete process.env.STUDIO_ALLOWED_EMAILS;
 });
 async function request(
   claims: Record<string, unknown> | null,
@@ -110,6 +112,26 @@ test("signed-out, untrusted, unverified and missing-bridge sessions fail closed 
   assert.equal((await request({ email: "any@example.test" })).status, 401);
   assert.deepEqual(inserts, []);
   assert.deepEqual(lookups, []);
+});
+
+test("an email list admits only verified addresses on it, even from a trusted device", async () => {
+  process.env.STUDIO_ALLOWED_EMAILS = " Owner@Example.test , second@example.test";
+  const addresses: Record<string, Array<[string, string]>> = {
+    owner: [["owner@example.test", "verified"]],
+    stranger: [["stranger@example.test", "verified"]],
+    pretender: [["owner@example.test", "unverified"], ["other@example.test", "verified"]],
+  };
+  // The exported client builds itself on first use, and only keeps that
+  // instance (so it can be stubbed) once a secret key is present.
+  process.env.CLERK_SECRET_KEY ??= "sk_test_unused";
+  mock.method(clerkClient.users, "getUser", async (id: string) => ({
+    emailAddresses: addresses[id]!.map(([emailAddress, status]) => ({ emailAddress, verification: { status } })),
+  }));
+  const as = (id: string) => request({ userId: id, email_verified: true, email: "owner@example.test" }, { nativeId: id });
+  assert.equal((await as("owner")).status, 200);
+  assert.equal((await as("stranger")).status, 403);
+  assert.equal((await as("pretender")).status, 403);
+  assert.deepEqual(inserts, [{ id: "owner" }]);
 });
 
 test("verified users can enroll from an untrusted device but still need device trust for studio data", async () => {

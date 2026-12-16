@@ -15,9 +15,10 @@ checked and your data and files are copied.
 
 ## 2. Set up Clerk (both steps are required)
 
-1. **Limit who can sign up.** In the studio, any verified email can trust its own
-   device and see the shared studio. Turn on Clerk's restricted or allowlist mode
-   and allow only your own addresses.
+1. **Limit who can get in.** Set `STUDIO_ALLOWED_EMAILS` to your own addresses,
+   comma-separated. Without it, any verified account can trust its own device and
+   see the shared studio. Turning on Clerk's restricted mode as well stops
+   strangers from creating accounts.
 2. **Add the session claims.** Under *Sessions → Customize session token* add:
 
    ```json
