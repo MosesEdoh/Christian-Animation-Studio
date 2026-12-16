@@ -205,6 +205,151 @@ export interface StudioExport {
   createdAt: string;
 }
 
+export type GenerationModelKind = typeof GenerationModelKind[keyof typeof GenerationModelKind];
+
+
+export const GenerationModelKind = {
+  image: 'image',
+  video: 'video',
+} as const;
+
+export type GenerationModelAspectRatiosItem = typeof GenerationModelAspectRatiosItem[keyof typeof GenerationModelAspectRatiosItem];
+
+
+export const GenerationModelAspectRatiosItem = {
+  '16:9': '16:9',
+  '9:16': '9:16',
+} as const;
+
+export type GenerationModelResolutionsItem = typeof GenerationModelResolutionsItem[keyof typeof GenerationModelResolutionsItem];
+
+
+export const GenerationModelResolutionsItem = {
+  '720p': '720p',
+  '1080p': '1080p',
+} as const;
+
+/**
+ * @nullable
+ */
+export type GenerationModelDurationSeconds = {
+  min: number;
+  max: number;
+  default: number;
+} | null;
+
+export interface GenerationModel {
+  id: string;
+  label: string;
+  kind: GenerationModelKind;
+  provider: string;
+  costCredits: number;
+  aspectRatios: GenerationModelAspectRatiosItem[];
+  resolutions: GenerationModelResolutionsItem[];
+  /** @nullable */
+  durationSeconds: GenerationModelDurationSeconds;
+  maxReferenceImages: number;
+  maxPromptLength: number;
+}
+
+export type GenerationJobInputAspectRatio = typeof GenerationJobInputAspectRatio[keyof typeof GenerationJobInputAspectRatio];
+
+
+export const GenerationJobInputAspectRatio = {
+  '16:9': '16:9',
+  '9:16': '9:16',
+} as const;
+
+export type GenerationJobInputResolution = typeof GenerationJobInputResolution[keyof typeof GenerationJobInputResolution];
+
+
+export const GenerationJobInputResolution = {
+  '720p': '720p',
+  '1080p': '1080p',
+} as const;
+
+export interface GenerationJobInput {
+  /**
+     * Optional unique ID for this request. Reuse it with identical inputs after a lost response to get the original job back.
+     * @minLength 1
+     * @maxLength 128
+     * @pattern ^[A-Za-z0-9_-]+$
+     */
+  requestId?: string;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  model: string;
+  /**
+     * @minLength 1
+     * @maxLength 10000
+     */
+  prompt: string;
+  aspectRatio?: GenerationJobInputAspectRatio;
+  resolution?: GenerationJobInputResolution;
+  /**
+     * @minimum 1
+     * @maximum 60
+     */
+  durationSeconds?: number;
+  /**
+     * Saved studio images (studio assets, or shot or character references).
+     * @maxItems 10
+     * @items.minLength 1
+     * @items.maxLength 500
+     */
+  referenceImageUrls?: string[];
+  /** Required with reference images. Confirms they are authorized for AI processing and do not depict a child or minor. */
+  referenceSafetyConfirmed?: boolean;
+}
+
+export interface GenerationJobOutput {
+  url: string;
+  contentType: string;
+}
+
+export type GenerationJobKind = typeof GenerationJobKind[keyof typeof GenerationJobKind];
+
+
+export const GenerationJobKind = {
+  image: 'image',
+  video: 'video',
+} as const;
+
+export type GenerationJobStatus = typeof GenerationJobStatus[keyof typeof GenerationJobStatus];
+
+
+export const GenerationJobStatus = {
+  queued: 'queued',
+  running: 'running',
+  succeeded: 'succeeded',
+  failed: 'failed',
+  cancelled: 'cancelled',
+} as const;
+
+export interface GenerationJob {
+  id: number;
+  /** @nullable */
+  requestId: string | null;
+  kind: GenerationJobKind;
+  model: string;
+  provider: string;
+  status: GenerationJobStatus;
+  prompt: string;
+  outputs: GenerationJobOutput[];
+  costCredits: number;
+  attempts: number;
+  /**
+     * While queued after a retryable failure, the last provider error; when failed, the final one.
+     * @nullable
+     */
+  error: string | null;
+  createdAt: string;
+  /** @nullable */
+  completedAt: string | null;
+}
+
 export interface ErrorEnvelope {
   error: string;
 }
@@ -699,5 +844,18 @@ export type DownloadStudioEpisodeVideo503 = {
   code: DownloadStudioEpisodeVideo503Code;
   /** @minimum 1 */
   retryAfterSeconds: number;
+};
+
+export type ListGenerationJobsParams = {
+/**
+ * @minimum 1
+ * @maximum 2147483647
+ */
+beforeId?: number;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
 };
 

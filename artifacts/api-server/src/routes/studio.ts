@@ -62,8 +62,8 @@ import { generateCharacterDialogueAudio } from "../lib/characterDialogue";
 import {
   submitVideoGeneration,
   VideoGenerationProviderError,
-  type VideoReferenceImage,
 } from "../lib/video-provider";
+import { loadReferenceImage } from "../lib/generation/referenceImages";
 import { ObjectStorageService } from "../lib/objectStorage";
 import {
   assembleEpisodeVideo, removeEpisodeVideo, EpisodeVideoUnavailableError,
@@ -1110,31 +1110,6 @@ Keep the response non-graphic, non-shaming, and non-coercive. Do not request ide
   }
 });
 
-async function loadVideoReferenceImage(objectUrl: string): Promise<VideoReferenceImage> {
-  const objectPath = objectUrl.startsWith("/objects/")
-    ? objectUrl
-    : objectUrl.startsWith("/api/storage/objects/")
-      ? objectUrl.slice("/api/storage".length)
-      : null;
-  if (!objectPath) {
-    throw new VideoGenerationProviderError("The selected reference is not a saved studio image.", 400);
-  }
-  const file = await new ObjectStorageService().getObjectEntityFile(objectPath);
-  const [metadata] = await file.getMetadata();
-  const mimeType = metadata.contentType?.toLowerCase();
-  if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType ?? "")) {
-    throw new VideoGenerationProviderError("Use a saved JPEG, PNG, or WebP image as the video reference.", 400);
-  }
-  if (Number(metadata.size ?? 0) > 10 * 1024 * 1024) {
-    throw new VideoGenerationProviderError("The selected reference image must be 10 MB or smaller.", 400);
-  }
-  const [bytes] = await file.download();
-  return {
-    mimeType: mimeType as VideoReferenceImage["mimeType"],
-    data: bytes.toString("base64"),
-  };
-}
-
 router.post("/studio/generation/shots", async (req, res): Promise<void> => {
   const parsed = GenerateShotClipBody.safeParse(req.body);
   if (!parsed.success) {
@@ -1178,7 +1153,7 @@ router.post("/studio/generation/shots", async (req, res): Promise<void> => {
   try {
     const generated = await submitVideoGeneration({
       prompt: parsed.data.prompt.trim(),
-      referenceImage: referenceImageUrl ? await loadVideoReferenceImage(referenceImageUrl) : undefined,
+      referenceImage: referenceImageUrl ? await loadReferenceImage(referenceImageUrl) : undefined,
       aspectRatio: parsed.data.aspectRatio ?? "16:9",
       resolution: parsed.data.resolution ?? "720p",
       durationSeconds: parsed.data.durationSeconds ?? 5,
