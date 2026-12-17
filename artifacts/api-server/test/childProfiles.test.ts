@@ -49,6 +49,7 @@ function queryMatchesProfile(predicate: SQL, row: Profile): boolean {
 }
 
 beforeEach(() => {
+  delete process.env.STUDIO_ALLOWED_EMAILS;
   rows = [profile(1, "guardian-a"), profile(2, "guardian-b")];
   nextId = 3;
   actor = "guardian-a";

@@ -7,10 +7,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { activateMovieBatchAccount } from '../lib/movieBatchProgress';
 import { AuthShell } from './PublicPages';
 
-const clerkPubKey = publishableKeyFromHost(
-  window.location.hostname,
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
-);
+// Replit's managed Clerk picks the key from the hostname; your own Clerk
+// application (VITE_CLERK_STATIC_KEY=true) uses the configured key as is.
+const clerkPubKey = import.meta.env.VITE_CLERK_STATIC_KEY === 'true'
+  ? import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+  : publishableKeyFromHost(
+      window.location.hostname,
+      import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+    );
 // Managed publishing injects this in production; intentionally empty in dev.
 // Do not hardcode a fallback: development Clerk does not support this proxy.
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;

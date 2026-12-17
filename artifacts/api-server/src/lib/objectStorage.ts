@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Readable } from 'stream';
-import { File, Storage } from '@google-cloud/storage';
+import { File, Storage, type StorageOptions } from '@google-cloud/storage';
 
 import {
   canAccessObject,
@@ -12,7 +12,28 @@ import {
 
 const REPLIT_SIDECAR_ENDPOINT = 'http://127.0.0.1:1106';
 
-export const objectStorageClient = new Storage({
+// Outside Replit, provide a Google Cloud service account: either the key JSON in
+// GCS_SERVICE_ACCOUNT_JSON (handy on hosts without a file system for secrets) or
+// a key file path in GOOGLE_APPLICATION_CREDENTIALS. With neither set, the
+// studio uses Replit's App Storage sidecar.
+const serviceAccountJson = process.env.GCS_SERVICE_ACCOUNT_JSON?.trim();
+const usesServiceAccount = Boolean(
+  serviceAccountJson || process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim(),
+);
+
+function serviceAccountOptions(): StorageOptions {
+  if (!serviceAccountJson) return {}; // Application Default Credentials.
+  let credentials: { project_id?: string };
+  try {
+    credentials = JSON.parse(serviceAccountJson);
+  } catch {
+    // Do not include the parser's message: it can quote part of the key.
+    throw new Error('GCS_SERVICE_ACCOUNT_JSON is not valid JSON.');
+  }
+  return { credentials, projectId: credentials.project_id };
+}
+
+const replitSidecarOptions: StorageOptions = {
   credentials: {
     audience: 'replit',
     subject_token_type: 'access_token',
@@ -28,7 +49,11 @@ export const objectStorageClient = new Storage({
     universe_domain: 'googleapis.com',
   },
   projectId: '',
-});
+};
+
+export const objectStorageClient = new Storage(
+  usesServiceAccount ? serviceAccountOptions() : replitSidecarOptions,
+);
 
 export class ObjectNotFoundError extends Error {
   constructor() {
@@ -243,6 +268,15 @@ async function signObjectURL({
   method: 'GET' | 'PUT' | 'DELETE' | 'HEAD';
   ttlSec: number;
 }): Promise<string> {
+  if (usesServiceAccount) {
+    const actions = { GET: 'read', HEAD: 'read', PUT: 'write', DELETE: 'delete' } as const;
+    const [url] = await objectStorageClient.bucket(bucketName).file(objectName).getSignedUrl({
+      version: 'v4',
+      action: actions[method],
+      expires: Date.now() + ttlSec * 1000,
+    });
+    return url;
+  }
   const request = {
     bucket_name: bucketName,
     object_name: objectName,

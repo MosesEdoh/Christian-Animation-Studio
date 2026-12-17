@@ -5,6 +5,7 @@ import storageRouter from "./storage";
 import { requireStudioAccess } from "../middlewares/studioAccess";
 import movieExportsRouter from "./movieExports";
 import childProfilesRouter from "./childProfiles";
+import generationJobsRouter from "./generationJobs";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(storageRouter);
 router.use(studioRouter);
 router.use(movieExportsRouter);
 router.use(childProfilesRouter);
+router.use(generationJobsRouter);
 
 export default router;

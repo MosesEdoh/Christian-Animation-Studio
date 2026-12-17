@@ -858,3 +858,162 @@ export const GenerateShotClipResponse = zod.object({
 })
 
 
+/**
+ * @summary Image and video models available for generation jobs
+ */
+export const ListGenerationModelsResponseItem = zod.object({
+  "id": zod.string(),
+  "label": zod.string(),
+  "kind": zod.enum(['image', 'video']),
+  "provider": zod.string(),
+  "costCredits": zod.int(),
+  "aspectRatios": zod.array(zod.enum(['16:9', '9:16'])),
+  "resolutions": zod.array(zod.enum(['720p', '1080p'])),
+  "durationSeconds": zod.object({
+  "min": zod.int(),
+  "max": zod.int(),
+  "default": zod.int()
+}).nullable(),
+  "maxReferenceImages": zod.int(),
+  "maxPromptLength": zod.int()
+})
+export const ListGenerationModelsResponse = zod.array(ListGenerationModelsResponseItem)
+
+
+/**
+ * Jobs ordered by descending ID. Request older pages using beforeId set to the last returned ID.
+ */
+export const listGenerationJobsQueryBeforeIdMax = 2147483647;
+
+export const listGenerationJobsQueryLimitDefault = 50;
+export const listGenerationJobsQueryLimitMax = 100;
+
+
+
+export const ListGenerationJobsQueryParams = zod.object({
+  "beforeId": zod.coerce.number().int().min(1).max(listGenerationJobsQueryBeforeIdMax).optional(),
+  "limit": zod.coerce.number().int().min(1).max(listGenerationJobsQueryLimitMax).default(listGenerationJobsQueryLimitDefault)
+})
+
+export const ListGenerationJobsResponseItem = zod.object({
+  "id": zod.int(),
+  "requestId": zod.string().nullable(),
+  "kind": zod.enum(['image', 'video']),
+  "model": zod.string(),
+  "provider": zod.string(),
+  "status": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "prompt": zod.string(),
+  "outputs": zod.array(zod.object({
+  "url": zod.string(),
+  "contentType": zod.string()
+})),
+  "costCredits": zod.int(),
+  "attempts": zod.int(),
+  "error": zod.string().nullable().describe('While queued after a retryable failure, the last provider error; when failed, the final one.'),
+  "createdAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+export const ListGenerationJobsResponse = zod.array(ListGenerationJobsResponseItem)
+
+
+/**
+ * @summary Queue an image or video generation job
+ */
+export const createGenerationJobBodyRequestIdMax = 128;
+
+
+export const createGenerationJobBodyRequestIdRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createGenerationJobBodyModelMax = 100;
+
+export const createGenerationJobBodyPromptMax = 10000;
+
+export const createGenerationJobBodyDurationSecondsMax = 60;
+
+export const createGenerationJobBodyReferenceImageUrlsItemMax = 500;
+
+export const createGenerationJobBodyReferenceImageUrlsMax = 10;
+
+
+
+export const CreateGenerationJobBody = zod.object({
+  "requestId": zod.string().min(1).max(createGenerationJobBodyRequestIdMax).regex(createGenerationJobBodyRequestIdRegExp).optional().describe('Optional unique ID for this request. Reuse it with identical inputs after a lost response to get the original job back.'),
+  "model": zod.string().min(1).max(createGenerationJobBodyModelMax),
+  "prompt": zod.string().min(1).max(createGenerationJobBodyPromptMax),
+  "aspectRatio": zod.enum(['16:9', '9:16']).optional(),
+  "resolution": zod.enum(['720p', '1080p']).optional(),
+  "durationSeconds": zod.int().min(1).max(createGenerationJobBodyDurationSecondsMax).optional(),
+  "referenceImageUrls": zod.array(zod.string().min(1).max(createGenerationJobBodyReferenceImageUrlsItemMax)).max(createGenerationJobBodyReferenceImageUrlsMax).optional().describe('Saved studio images (studio assets, or shot or character references).'),
+  "referenceSafetyConfirmed": zod.boolean().optional().describe('Required with reference images. Confirms they are authorized for AI processing and do not depict a child or minor.')
+})
+
+export const CreateGenerationJobResponse = zod.object({
+  "id": zod.int(),
+  "requestId": zod.string().nullable(),
+  "kind": zod.enum(['image', 'video']),
+  "model": zod.string(),
+  "provider": zod.string(),
+  "status": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "prompt": zod.string(),
+  "outputs": zod.array(zod.object({
+  "url": zod.string(),
+  "contentType": zod.string()
+})),
+  "costCredits": zod.int(),
+  "attempts": zod.int(),
+  "error": zod.string().nullable().describe('While queued after a retryable failure, the last provider error; when failed, the final one.'),
+  "createdAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+
+export const GetGenerationJobParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const GetGenerationJobResponse = zod.object({
+  "id": zod.int(),
+  "requestId": zod.string().nullable(),
+  "kind": zod.enum(['image', 'video']),
+  "model": zod.string(),
+  "provider": zod.string(),
+  "status": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "prompt": zod.string(),
+  "outputs": zod.array(zod.object({
+  "url": zod.string(),
+  "contentType": zod.string()
+})),
+  "costCredits": zod.int(),
+  "attempts": zod.int(),
+  "error": zod.string().nullable().describe('While queued after a retryable failure, the last provider error; when failed, the final one.'),
+  "createdAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Cancel a queued or running generation job
+ */
+export const CancelGenerationJobParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const CancelGenerationJobResponse = zod.object({
+  "id": zod.int(),
+  "requestId": zod.string().nullable(),
+  "kind": zod.enum(['image', 'video']),
+  "model": zod.string(),
+  "provider": zod.string(),
+  "status": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "prompt": zod.string(),
+  "outputs": zod.array(zod.object({
+  "url": zod.string(),
+  "contentType": zod.string()
+})),
+  "costCredits": zod.int(),
+  "attempts": zod.int(),
+  "error": zod.string().nullable().describe('While queued after a retryable failure, the last provider error; when failed, the final one.'),
+  "createdAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+

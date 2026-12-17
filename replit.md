@@ -33,7 +33,9 @@ Private creative workspace for writing, directing, storyboarding, and generating
 - `artifacts/api-server/src/routes/storage.ts` — signed private asset uploads and protected reads
 - `artifacts/api-server/src/middlewares/requireAuth.ts` — Clerk session-to-local-user bridge and first-request provisioning
 - `artifacts/api-server/src/lib/ai.ts` — direct Gemini client with transient retry handling
-- `artifacts/api-server/src/lib/video-provider.ts` — swappable mock / Runway / Luma / Pika adapter
+- `artifacts/api-server/src/lib/video-provider.ts` — Google Gemini Omni video client (the only live provider today)
+- `artifacts/api-server/src/lib/generation/` — shared generation queue: `models.ts` (model registry), `adapters.ts` (one adapter per provider), `worker.ts` (Postgres `SKIP LOCKED` worker), `referenceImages.ts`
+- `artifacts/api-server/src/routes/generationJobs.ts` — `/studio/generation/models` and `/studio/generation/jobs` endpoints
 - `lib/api-spec/openapi.yaml` — source-of-truth API contract
 - `lib/db/src/schema/studio.ts` — Postgres schema and seed-backed studio entities
 - `lib/db/src/schema/auth.ts` — session and user tables required for signed-in uploads
@@ -47,7 +49,7 @@ Private creative workspace for writing, directing, storyboarding, and generating
 - Authentication uses Replit-managed Clerk: web uses same-origin session cookies, Expo uses bearer tokens from Clerk's secure token cache. Browser sign-in/sign-up live at `/sign-in` and `/sign-up`; signed-in creators land at `/studio`.
 - Clerk proxy configuration is injected by managed publishing, not development secrets: `VITE_CLERK_PROXY_URL` for web and `CLERK_PROXY_URL` forwarded to `EXPO_PUBLIC_CLERK_PROXY_URL` for Expo. Empty development values are expected; do not hardcode a proxy fallback.
 - Local users and legacy sessions tables are retained. Verified `sessionClaims.userId` resolves the original local ID; Clerk native IDs are only for Clerk APIs. Identity fields are read from Clerk, not re-synced into local rows.
-- Reference uploads and private asset reads require a verified Clerk session and a registered trusted device. Any verified email may enroll a device; trusted accounts share the same studio data.
+- Reference uploads and private asset reads require a verified Clerk session and a registered trusted device. When `STUDIO_ALLOWED_EMAILS` is set, only accounts with a verified address on it get in (checked on every request); when empty, any verified email may enroll a device. Trusted accounts share the same studio data.
 - The series ZIP export includes scripts, shot lists, character data, reference images, and provider clips when they are browser-downloadable; otherwise it records provider URLs.
 - Scene headings, intentions, scripts, and storyboard-card edits/order are stored in Postgres; unsaved script edits save before changing scenes or leaving the editor.
 - Difficult faith questions are explored in a Bible-grounded, broadly Christian writers’ tool; the question is sent to Gemini for generation but is not saved to the studio database.
@@ -62,6 +64,7 @@ The studio provides a dashboard, screenplay editor, AI co-writer, audience safet
 
 ## Gotchas
 
+- Generation jobs: add a model by adding a `MODELS` entry (and an adapter for a new provider). A queued job keeps the provider chosen at submission and fails rather than being re-routed. Retryable provider errors (429/502/504) requeue up to 3 attempts with backoff via `available_at`. Provider pacing is per server process. Apply `lib/db/src/migrate-generation-jobs.ts` before running this API version (post-merge runs it). `/studio/generation/shots` still calls the provider directly and does not use the queue yet.
 - Run `pnpm --filter @workspace/api-spec run codegen` after changing `lib/api-spec/openapi.yaml`.
 - Before running an API version that uses movie request IDs, apply the additive migration with `pnpm --filter @workspace/api-server exec tsx ../../lib/db/src/migrate-movie-request-id.ts`. Post-merge setup runs it automatically; it preserves older movie history and creates a unique nullable request-ID index.
 - Development movie schema setup: `pnpm --filter @workspace/api-server exec tsx ../../lib/db/src/migrate-movie-size-bytes.ts` adds nullable `size_bytes` without backfilling older movies. Post-merge setup runs both additive movie migrations, then pushes the schema using the exact `@workspace/db` package name. These commands are development-only, not API startup or production build steps.
