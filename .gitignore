@@ -50,3 +50,9 @@ Thumbs.db
 /artifacts/frame-faith-mobile/static-build/
 /generated-artifacts/
 local-storage/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.key.json

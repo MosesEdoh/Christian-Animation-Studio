@@ -51,7 +51,7 @@ describe("each creator has a private studio", { skip: safeDatabase ? false : "se
     schema = await import("@workspace/db");
     const { db, pool } = schema as typeof schema & { pool?: { query(sql: string): Promise<unknown> } };
     const { sql } = await import("drizzle-orm");
-    await db.execute(sql`truncate table studio_object_owners, studio_assets, studio_clips, studio_shots, studio_scenes,
+    await db.execute(sql`truncate table credit_ledger, generation_jobs, studio_object_owners, studio_assets, studio_clips, studio_shots, studio_scenes,
       studio_characters, studio_episodes, studio_exports, studio_projects, studio_trusted_devices, users restart identity cascade`);
     void pool;
     for (const [creator, token] of Object.entries(tokens)) {

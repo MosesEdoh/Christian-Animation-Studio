@@ -41,7 +41,10 @@ studio and spend your AI budget. Phase 0 below covers this.
   (today's "The Lightbearer" season as an example to copy).
 - Tests that prove user A can never read or change user B's work.
 
-## Phase 2 — Credits & payments (about 2 weeks)
+## Phase 2 — Credits & payments (part built, December 2026)
+**Built:** credit ledger with charge and refund, per-creator limits, usage display, manual grants.
+**Still to do:** Stripe checkout and webhooks, a buy-credits page, an admin page, and your prices.
+
 - Stripe: credit packs and/or monthly plans, Checkout page, webhooks, receipts.
 - Credit ledger: reserve credits before a clip starts, charge on success, refund on failure.
 - Per-user limits: clips at once, per day, per month.

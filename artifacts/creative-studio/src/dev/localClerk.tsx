@@ -54,12 +54,12 @@ export function useClerk() {
 }
 
 function LocalAuthNotice() {
-  return <div className="entry-card" data-testid="local-preview-login">
+  return <div data-testid="local-preview-login">
     <p className="eyebrow">Local preview login</p>
-    <h1 className="entry-title">Sign in as the local creator</h1>
-    <p className="entry-lead">Clerk is switched off on this PC (LOCAL_DEV_AUTH=1), so there is no password. Real sign-in returns when you add your Clerk keys.</p>
-    <div className="entry-actions">
-      <button type="button" className="btn btn-primary entry-btn" onClick={() => {
+    <h1 className="brand-screen-title">Sign in as the local creator</h1>
+    <p className="brand-screen-copy">Clerk is switched off on this PC (LOCAL_DEV_AUTH=1), so there is no password. Real sign-in returns when you add your Clerk keys.</p>
+    <div className="brand-screen-actions">
+      <button type="button" className="btn btn-primary" onClick={() => {
         setSignedOut(false);
         window.location.assign(`${basePath}/studio`);
       }}>Continue to the studio</button>

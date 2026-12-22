@@ -13,7 +13,8 @@ if (process.env.NODE_ENV === "production" || process.env.REPL_ID) {
 }
 
 const LOCAL_USER_ID = "local-dev-user";
-const LOCAL_EMAIL = "creator@localhost";
+// Use an address from the allowed list, when there is one, so the preview is not locked out.
+const LOCAL_EMAIL = process.env.STUDIO_ALLOWED_EMAILS?.split(",")[0]?.trim() || "creator@localhost";
 
 const localAuth = {
   userId: LOCAL_USER_ID,

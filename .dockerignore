@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.local
+.cache
+attached_assets
+generated-artifacts
+screenshots
+artifacts/frame-faith-mobile/static-build

@@ -22,3 +22,5 @@ export * from "./auth";
 export * from "./episode-export-admission";
 export * from "./studio-trusted-devices";
 export * from "./child-profiles";
+export * from "./generation-jobs";
+export * from "./credits";

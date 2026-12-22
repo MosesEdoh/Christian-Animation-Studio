@@ -10,6 +10,10 @@ Get-Content "$PSScriptRoot\.env" | ForEach-Object {
   }
 }
 
+# The package scripts are written for bash, so use Git's bash as pnpm's script shell.
+$bash = 'D:\Git\bin\bash.exe', "$env:ProgramFiles\Git\bin\bash.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($bash) { $env:npm_config_script_shell = $bash }
+
 # Stop Git-bash (used as pnpm's script shell) from rewriting "/" into "C:/Program Files/Git/"
 $env:MSYS_NO_PATHCONV = '1'
 $env:MSYS2_ARG_CONV_EXCL = '*'

@@ -802,6 +802,120 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Clip"
+  /studio/credits:
+    get:
+      operationId: getStudioCredits
+      tags: [studio]
+      summary: The signed-in creator's credits, usage and limits
+      responses:
+        "200":
+          description: Credit balance, recent entries and generation limits
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditSummary" }
+  /studio/generation/models:
+    get:
+      operationId: listGenerationModels
+      tags: [studio]
+      summary: Image and video models available for generation jobs
+      responses:
+        "200":
+          description: Models from the server's model registry
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/GenerationModel" }
+  /studio/generation/jobs:
+    get:
+      operationId: listGenerationJobs
+      tags: [studio]
+      description: Jobs ordered by descending ID. Request older pages using beforeId set to the last returned ID.
+      parameters:
+        - in: query
+          name: beforeId
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Generation jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/GenerationJob" }
+        "400":
+          description: Invalid page size or cursor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    post:
+      operationId: createGenerationJob
+      tags: [studio]
+      summary: Queue an image or video generation job
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerationJobInput" }
+      responses:
+        "202":
+          description: Queued job, or the original job for a repeated requestId
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GenerationJob" }
+        "400":
+          description: Unknown model, or inputs outside the model's limits
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "409":
+          description: Request ID was already used for a different job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429":
+          description: Generation queue is full
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+  /studio/generation/jobs/{id}:
+    get:
+      operationId: getGenerationJob
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Generation job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GenerationJob" }
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+  /studio/generation/jobs/{id}/cancel:
+    post:
+      operationId: cancelGenerationJob
+      tags: [studio]
+      summary: Cancel a queued or running generation job
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Cancelled job, or the job as it stands if it had already finished
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GenerationJob" }
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 components:
   parameters:
     Id:
@@ -903,6 +1017,112 @@ components:
           description: Completed MP4 size in bytes. Null for historical exports without recorded sizes and exports without a saved movie.
         error: { type: ["string", "null"] }
         createdAt: { type: string, format: date-time }
+    CreditSummary:
+      type: object
+      required: [enabled, balance, limits, usage, entries]
+      properties:
+        enabled: { type: boolean, description: False while the studio does not charge credits. }
+        balance: { type: integer }
+        limits:
+          type: object
+          required: [concurrent, perDay, perMonth]
+          properties:
+            concurrent: { type: integer }
+            perDay: { type: integer }
+            perMonth: { type: integer }
+        usage:
+          type: object
+          required: [active, today, month]
+          properties:
+            active: { type: integer }
+            today: { type: integer }
+            month: { type: integer }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/CreditEntry" }
+    CreditEntry:
+      type: object
+      required: [id, delta, kind, note, createdAt]
+      properties:
+        id: { type: integer }
+        delta: { type: integer }
+        kind: { type: string, enum: [grant, purchase, charge, refund, adjustment] }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+    GenerationModel:
+      type: object
+      required: [id, label, kind, provider, costCredits, aspectRatios, resolutions, durationSeconds, maxReferenceImages, maxPromptLength]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        kind: { type: string, enum: [image, video] }
+        provider: { type: string }
+        costCredits: { type: integer }
+        aspectRatios:
+          type: array
+          items: { type: string, enum: ["16:9", "9:16"] }
+        resolutions:
+          type: array
+          items: { type: string, enum: ["720p", "1080p"] }
+        durationSeconds:
+          type: ["object", "null"]
+          required: [min, max, default]
+          properties:
+            min: { type: integer }
+            max: { type: integer }
+            default: { type: integer }
+        maxReferenceImages: { type: integer }
+        maxPromptLength: { type: integer }
+    GenerationJobInput:
+      type: object
+      required: [model, prompt]
+      properties:
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: Optional unique ID for this request. Reuse it with identical inputs after a lost response to get the original job back.
+        model: { type: string, minLength: 1, maxLength: 100 }
+        prompt: { type: string, minLength: 1, maxLength: 10000 }
+        aspectRatio: { type: string, enum: ["16:9", "9:16"] }
+        resolution: { type: string, enum: ["720p", "1080p"] }
+        durationSeconds: { type: integer, minimum: 1, maximum: 60 }
+        referenceImageUrls:
+          type: array
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 500 }
+          description: Saved studio images (studio assets, or shot or character references).
+        referenceSafetyConfirmed:
+          type: boolean
+          description: Required with reference images. Confirms they are authorized for AI processing and do not depict a child or minor.
+    GenerationJobOutput:
+      type: object
+      required: [url, contentType]
+      properties:
+        url: { type: string }
+        contentType: { type: string }
+    GenerationJob:
+      type: object
+      required: [id, requestId, kind, model, provider, status, prompt, outputs, costCredits, attempts, error, createdAt, completedAt]
+      properties:
+        id: { type: integer }
+        requestId: { type: ["string", "null"] }
+        kind: { type: string, enum: [image, video] }
+        model: { type: string }
+        provider: { type: string }
+        status: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
+        prompt: { type: string }
+        outputs:
+          type: array
+          items: { $ref: "#/components/schemas/GenerationJobOutput" }
+        costCredits: { type: integer }
+        attempts: { type: integer }
+        error:
+          type: ["string", "null"]
+          description: While queued after a retryable failure, the last provider error; when failed, the final one.
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: ["string", "null"], format: date-time }
     ErrorEnvelope:
       type: object
       properties:

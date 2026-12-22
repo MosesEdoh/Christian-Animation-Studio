@@ -54,6 +54,7 @@ import {
   studioProjectsTable,
   studioScenesTable,
   studioShotsTable,
+  generationJobsTable,
   studioAssetsTable,
   studioTrustedDevicesTable,
 } from "@workspace/db";
@@ -62,8 +63,11 @@ import { generateCharacterDialogueAudio } from "../lib/characterDialogue";
 import {
   submitVideoGeneration,
   VideoGenerationProviderError,
-  type VideoReferenceImage,
 } from "../lib/video-provider";
+import { loadReferenceImage } from "../lib/generation/referenceImages";
+import { findModel } from "../lib/generation/models";
+import { MAX_GENERATION_ATTEMPTS } from "../lib/generation/worker";
+import { acceptGenerationJob, GenerationNotAllowedError, refundUnusedCharges } from "../lib/credits";
 import { ObjectStorageService } from "../lib/objectStorage";
 import {
   assembleEpisodeVideo, removeEpisodeVideo, EpisodeVideoUnavailableError,
@@ -1055,34 +1059,6 @@ Keep the response non-graphic, non-shaming, and non-coercive. Do not request ide
   }
 });
 
-async function loadVideoReferenceImage(objectUrl: string, userId: string): Promise<VideoReferenceImage> {
-  if (!await userOwnsObject(objectUrl, userId)) {
-    throw new VideoGenerationProviderError("The selected reference is not a saved studio image.", 400);
-  }
-  const objectPath = objectUrl.startsWith("/objects/")
-    ? objectUrl
-    : objectUrl.startsWith("/api/storage/objects/")
-      ? objectUrl.slice("/api/storage".length)
-      : null;
-  if (!objectPath) {
-    throw new VideoGenerationProviderError("The selected reference is not a saved studio image.", 400);
-  }
-  const file = await new ObjectStorageService().getObjectEntityFile(objectPath);
-  const [metadata] = await file.getMetadata();
-  const mimeType = metadata.contentType?.toLowerCase();
-  if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType ?? "")) {
-    throw new VideoGenerationProviderError("Use a saved JPEG, PNG, or WebP image as the video reference.", 400);
-  }
-  if (Number(metadata.size ?? 0) > 10 * 1024 * 1024) {
-    throw new VideoGenerationProviderError("The selected reference image must be 10 MB or smaller.", 400);
-  }
-  const [bytes] = await file.download();
-  return {
-    mimeType: mimeType as VideoReferenceImage["mimeType"],
-    data: bytes.toString("base64"),
-  };
-}
-
 router.post("/studio/generation/shots", async (req, res): Promise<void> => {
   const parsed = GenerateShotClipBody.safeParse(req.body);
   if (!parsed.success) {
@@ -1114,6 +1090,30 @@ router.post("/studio/generation/shots", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Use the reference image saved on this storyboard shot." });
     return;
   }
+  if (referenceImageUrl && !await userOwnsObject(referenceImageUrl, req.dbUser!.id)) {
+    res.status(400).json({ error: "The selected reference is not a saved studio image." });
+    return;
+  }
+
+  // Shot clips are made inside this request, but are recorded as an already-running
+  // job so the same limits, charge and refund apply. With no attempts left, the
+  // worker fails and refunds the job if this server stops before it finishes.
+  const model = findModel("google-omni-video")!;
+  let job: Awaited<ReturnType<typeof acceptGenerationJob>>;
+  try {
+    job = await acceptGenerationJob(req.dbUser!.id, {
+      kind: model.kind, model: model.id, provider: model.provider, costCredits: model.costCredits,
+      params: { prompt: parsed.data.prompt.trim(), shotId: shot.id },
+      status: "running", startedAt: new Date(), attempts: MAX_GENERATION_ATTEMPTS,
+    });
+  } catch (error) {
+    if (!(error instanceof GenerationNotAllowedError)) throw error;
+    res.status(error.statusCode).json({ error: error.message });
+    return;
+  }
+  const finishJob = (values: Partial<typeof generationJobsTable.$inferInsert>) =>
+    db.update(generationJobsTable).set({ ...values, completedAt: new Date() })
+      .where(and(eq(generationJobsTable.id, job!.id), eq(generationJobsTable.status, "running")));
 
   const abortController = new AbortController();
   const abortIfDisconnected = () => {
@@ -1124,7 +1124,7 @@ router.post("/studio/generation/shots", async (req, res): Promise<void> => {
   try {
     const generated = await submitVideoGeneration({
       prompt: parsed.data.prompt.trim(),
-      referenceImage: referenceImageUrl ? await loadVideoReferenceImage(referenceImageUrl, req.dbUser!.id) : undefined,
+      referenceImage: referenceImageUrl ? await loadReferenceImage(referenceImageUrl) : undefined,
       aspectRatio: parsed.data.aspectRatio ?? "16:9",
       resolution: parsed.data.resolution ?? "720p",
       durationSeconds: parsed.data.durationSeconds ?? 5,
@@ -1142,8 +1142,11 @@ router.post("/studio/generation/shots", async (req, res): Promise<void> => {
         duration: generated.duration,
       })
       .returning();
+    await finishJob({ status: "succeeded" });
     res.status(202).json(GenerateShotClipResponse.parse(clip));
   } catch (error) {
+    await finishJob({ status: "failed", error: abortController.signal.aborted ? "The connection closed before the clip was ready." : "Shot clip generation failed." });
+    await refundUnusedCharges(db, job!.id);
     if (abortController.signal.aborted) return;
     req.log.error({
       err: error,

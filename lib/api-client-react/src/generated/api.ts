@@ -33,6 +33,7 @@ import type {
   ChildProfileUpdate,
   Clip,
   ContentCheckResult,
+  CreditSummary,
   DownloadStudioEpisodeVideo503,
   EpisodeCompletionInput,
   EpisodeCompletionResponse,
@@ -40,7 +41,11 @@ import type {
   ErrorEnvelope,
   FaithQuestionInput,
   FaithQuestionStory,
+  GenerationJob,
+  GenerationJobInput,
+  GenerationModel,
   HealthStatus,
+  ListGenerationJobsParams,
   ListStudioExportsParams,
   PreflightStudioExportParams,
   Project,
@@ -3172,5 +3177,473 @@ export const useGenerateShotClip = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getGenerateShotClipMutationOptions(options));
+    }
+
+export const getGetStudioCreditsUrl = () => {
+
+
+
+
+  return `/api/studio/credits`
+}
+
+/**
+ * @summary The signed-in creator's credits, usage and limits
+ */
+export const getStudioCredits = async ( options?: Parameters<typeof customFetch>[1]): Promise<CreditSummary> => {
+
+  return customFetch<CreditSummary>(getGetStudioCreditsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetStudioCreditsQueryKey = () => {
+    return [
+    `/api/studio/credits`
+    ] as const;
+    }
+
+
+export const getGetStudioCreditsQueryOptions = <TData = Awaited<ReturnType<typeof getStudioCredits>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getStudioCredits>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetStudioCreditsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getStudioCredits>>> = ({ signal }) => getStudioCredits({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStudioCredits>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetStudioCreditsQueryResult = NonNullable<Awaited<ReturnType<typeof getStudioCredits>>>
+export type GetStudioCreditsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary The signed-in creator's credits, usage and limits
+ */
+
+export function useGetStudioCredits<TData = Awaited<ReturnType<typeof getStudioCredits>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getStudioCredits>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetStudioCreditsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListGenerationModelsUrl = () => {
+
+
+
+
+  return `/api/studio/generation/models`
+}
+
+/**
+ * @summary Image and video models available for generation jobs
+ */
+export const listGenerationModels = async ( options?: Parameters<typeof customFetch>[1]): Promise<GenerationModel[]> => {
+
+  return customFetch<GenerationModel[]>(getListGenerationModelsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListGenerationModelsQueryKey = () => {
+    return [
+    `/api/studio/generation/models`
+    ] as const;
+    }
+
+
+export const getListGenerationModelsQueryOptions = <TData = Awaited<ReturnType<typeof listGenerationModels>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listGenerationModels>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListGenerationModelsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listGenerationModels>>> = ({ signal }) => listGenerationModels({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listGenerationModels>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListGenerationModelsQueryResult = NonNullable<Awaited<ReturnType<typeof listGenerationModels>>>
+export type ListGenerationModelsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Image and video models available for generation jobs
+ */
+
+export function useListGenerationModels<TData = Awaited<ReturnType<typeof listGenerationModels>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listGenerationModels>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListGenerationModelsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListGenerationJobsUrl = (params?: ListGenerationJobsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/studio/generation/jobs?${stringifiedParams}` : `/api/studio/generation/jobs`
+}
+
+/**
+ * Jobs ordered by descending ID. Request older pages using beforeId set to the last returned ID.
+ */
+export const listGenerationJobs = async (params?: ListGenerationJobsParams, options?: Parameters<typeof customFetch>[1]): Promise<GenerationJob[]> => {
+
+  return customFetch<GenerationJob[]>(getListGenerationJobsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListGenerationJobsQueryKey = (params?: ListGenerationJobsParams,) => {
+    return [
+    `/api/studio/generation/jobs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListGenerationJobsQueryOptions = <TData = Awaited<ReturnType<typeof listGenerationJobs>>, TError = ErrorType<ErrorEnvelope>>(params?: ListGenerationJobsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listGenerationJobs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListGenerationJobsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listGenerationJobs>>> = ({ signal }) => listGenerationJobs(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listGenerationJobs>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListGenerationJobsQueryResult = NonNullable<Awaited<ReturnType<typeof listGenerationJobs>>>
+export type ListGenerationJobsQueryError = ErrorType<ErrorEnvelope>
+
+
+
+export function useListGenerationJobs<TData = Awaited<ReturnType<typeof listGenerationJobs>>, TError = ErrorType<ErrorEnvelope>>(
+ params?: ListGenerationJobsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listGenerationJobs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListGenerationJobsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateGenerationJobUrl = () => {
+
+
+
+
+  return `/api/studio/generation/jobs`
+}
+
+/**
+ * @summary Queue an image or video generation job
+ */
+export const createGenerationJob = async (generationJobInput: GenerationJobInput, options?: Parameters<typeof customFetch>[1]): Promise<GenerationJob> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<GenerationJob>(getCreateGenerationJobUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(generationJobInput)
+  }
+);}
+
+
+
+
+
+export const getCreateGenerationJobMutationKey = () => ['createGenerationJob'] as const;
+
+export const getCreateGenerationJobMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createGenerationJob>>, TError,CreateGenerationJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createGenerationJob>>, TError,CreateGenerationJobMutationVariables, TContext> => {
+
+const mutationKey = getCreateGenerationJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createGenerationJob>>, CreateGenerationJobMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createGenerationJob(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateGenerationJobMutationResult = NonNullable<Awaited<ReturnType<typeof createGenerationJob>>>
+    export type CreateGenerationJobMutationBody = BodyType<GenerationJobInput>
+    export type CreateGenerationJobMutationError = ErrorType<ErrorEnvelope>
+    export type CreateGenerationJobMutationVariables = {data: BodyType<GenerationJobInput>}
+
+    /**
+ * @summary Queue an image or video generation job
+ */
+export const useCreateGenerationJob = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createGenerationJob>>, TError,CreateGenerationJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createGenerationJob>>,
+        TError,
+        CreateGenerationJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateGenerationJobMutationOptions(options));
+    }
+
+export const getGetGenerationJobUrl = (id: number,) => {
+
+
+
+
+  return `/api/studio/generation/jobs/${id}`
+}
+
+export const getGenerationJob = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<GenerationJob> => {
+
+  return customFetch<GenerationJob>(getGetGenerationJobUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetGenerationJobQueryKey = (id: number,) => {
+    return [
+    `/api/studio/generation/jobs/${id}`
+    ] as const;
+    }
+
+
+export const getGetGenerationJobQueryOptions = <TData = Awaited<ReturnType<typeof getGenerationJob>>, TError = ErrorType<ErrorEnvelope>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getGenerationJob>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetGenerationJobQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGenerationJob>>> = ({ signal }) => getGenerationJob(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getGenerationJob>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetGenerationJobQueryResult = NonNullable<Awaited<ReturnType<typeof getGenerationJob>>>
+export type GetGenerationJobQueryError = ErrorType<ErrorEnvelope>
+
+
+
+export function useGetGenerationJob<TData = Awaited<ReturnType<typeof getGenerationJob>>, TError = ErrorType<ErrorEnvelope>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getGenerationJob>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetGenerationJobQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCancelGenerationJobUrl = (id: number,) => {
+
+
+
+
+  return `/api/studio/generation/jobs/${id}/cancel`
+}
+
+/**
+ * @summary Cancel a queued or running generation job
+ */
+export const cancelGenerationJob = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<GenerationJob> => {
+
+  return customFetch<GenerationJob>(getCancelGenerationJobUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelGenerationJobMutationKey = () => ['cancelGenerationJob'] as const;
+
+export const getCancelGenerationJobMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelGenerationJob>>, TError,CancelGenerationJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelGenerationJob>>, TError,CancelGenerationJobMutationVariables, TContext> => {
+
+const mutationKey = getCancelGenerationJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelGenerationJob>>, CancelGenerationJobMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelGenerationJob(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelGenerationJobMutationResult = NonNullable<Awaited<ReturnType<typeof cancelGenerationJob>>>
+
+    export type CancelGenerationJobMutationError = ErrorType<ErrorEnvelope>
+    export type CancelGenerationJobMutationVariables = {id: number}
+
+    /**
+ * @summary Cancel a queued or running generation job
+ */
+export const useCancelGenerationJob = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelGenerationJob>>, TError,CancelGenerationJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelGenerationJob>>,
+        TError,
+        CancelGenerationJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelGenerationJobMutationOptions(options));
     }
 

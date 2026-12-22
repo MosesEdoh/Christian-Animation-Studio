@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useClerk } from '@clerk/react';
+import { AlertTriangle } from 'lucide-react';
 import type { ErrorFallbackProps } from './error-boundary';
-import { EntryPanel } from './EntryScreens';
+import { BrandScreen } from './PublicPages';
 
 const homeUrl = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
 
@@ -20,15 +21,20 @@ export function AuthErrorFallback({ error, resetError }: ErrorFallbackProps) {
   }
 
   return (
-    <EntryPanel
-      icon="alert"
-      eyebrow="Something went wrong"
-      title="We hit a problem"
-      actions={<>
+    <BrandScreen step="Something went wrong">
+      <span className="brand-screen-icon is-warning" aria-hidden="true"><AlertTriangle size={20} /></span>
+      <h1 className="brand-screen-title">We hit a problem</h1>
+      <p className="brand-screen-copy">
+        Try again, or sign out and return to the home page to restart sign-in. Your saved studio work is not affected.
+      </p>
+      {import.meta.env.DEV ? (
+        <pre className="brand-screen-code">{error.message || String(error)}</pre>
+      ) : null}
+      <div className="brand-screen-actions">
         <button
           type="button"
           onClick={resetError}
-          className="btn btn-primary entry-btn"
+          className="btn btn-primary"
           data-testid="button-retry-app-error"
         >
           Try again
@@ -37,19 +43,12 @@ export function AuthErrorFallback({ error, resetError }: ErrorFallbackProps) {
           type="button"
           onClick={() => void returnHome()}
           disabled={leaving}
-          className="btn btn-quiet entry-btn"
+          className="btn btn-quiet"
           data-testid="button-sign-out-home-app-error"
         >
           {leaving ? 'Returning home…' : 'Sign out and return home'}
         </button>
-      </>}
-    >
-      <p>Your work is saved. Try again, or sign out and return to the home page to restart sign-in.</p>
-      {import.meta.env.DEV ? (
-        <pre className="mt-4 overflow-x-auto rounded p-3 text-left text-xs" style={{ background: 'var(--canvas)', color: 'var(--ink)' }}>
-          {error.message || String(error)}
-        </pre>
-      ) : null}
-    </EntryPanel>
+      </div>
+    </BrandScreen>
   );
 }
