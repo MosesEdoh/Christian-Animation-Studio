@@ -10,6 +10,7 @@ process.env.DATABASE_URL ??= "postgresql://test:test@localhost/unused";
 const { db, studioEpisodesTable, studioScenesTable, studioTrustedDevicesTable, usersTable } = await import("@workspace/db");
 const { preflightDb, estimateMovie } = await import("../src/lib/moviePreflight");
 const { default: routes } = await import("../src/routes/index");
+const { projectResolver } = await import("../src/lib/projectAccess");
 const { movieScenePages, moviePageSeconds } = await import("../src/lib/movieLayout");
 const { movieLimits } = await import("../src/lib/movieBudget");
 const textBudget = movieLimits.frames * 18 * 48;
@@ -31,6 +32,7 @@ let beforeTextRead: (() => void) | undefined;
 const length = (text: string) => Array.from(text).length;
 
 beforeEach(() => {
+  mock.method(projectResolver, "activeProjectFor", async () => ({ id: 1 }) as never);
   mock.method(db, "select", () => ({
     from: (table: unknown) => ({
       where: (predicate?: SQL) => ({
@@ -59,7 +61,12 @@ beforeEach(() => {
           reads++;
           if (fail) throw new Error("Database unavailable");
           if (readDelayMs) await new Promise(resolve => setTimeout(resolve, readDelayMs));
-          if (table === studioEpisodesTable) return episodes.filter(row => !values.length || values.includes(row.id)).slice(0, count);
+          if (table === studioEpisodesTable) {
+            // Episodes are always limited to the creator's project (1); any further value is the chosen episode.
+            assert.equal(values[0], 1);
+            const ids = values.slice(1);
+            return episodes.filter(row => !ids.length || ids.includes(row.id)).slice(0, count);
+          }
           assert.equal(table, studioScenesTable);
           if ("text" in projection) {
             textReads++;
@@ -99,7 +106,7 @@ afterEach(() => mock.restoreAll());
 test("includes opening and closing cards and matches renderer page timing in both orientations", async () => {
   scenes[0]!.text = "Readable dialogue ".repeat(250);
   for (const aspectRatio of ["16:9", "9:16"] as const) {
-    const result = await estimateMovie(7, aspectRatio);
+    const result = await estimateMovie(1, 7, aspectRatio);
     const layout = movieScenePages({ content: scenes[0]!.text, synopsis: "" }, aspectRatio === "9:16");
     let duration = 13;
     for (let page = 0; page < layout.pageCount; page++) {
@@ -115,15 +122,15 @@ test("checks entire-series accumulation but lets individual episodes fit", async
   episodes.push({ id: 8, summary: "Second episode." });
   scenes[0]!.duration = "3:00:00";
   scenes.push({ id: 2, episodeId: 8, duration: "3:00:00", text: "Another scene." });
-  const result = await estimateMovie(undefined, "16:9");
+  const result = await estimateMovie(1, undefined, "16:9");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /Entire series.*6 hour.*export episodes separately/i);
-  assert.equal((await estimateMovie(7, "16:9"))?.canQueue, true);
+  assert.equal((await estimateMovie(1, 7, "16:9"))?.canQueue, true);
 });
 
 test("single-episode playback failure advises an explicit script edit", async () => {
   scenes[0]!.duration = "6:00:00";
-  const result = await estimateMovie(7, "9:16");
+  const result = await estimateMovie(1, 7, "9:16");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /This episode.*6 hour.*Shorten this episode/i);
   assert.match(result!.message, /Nothing will be split or shortened automatically/);
@@ -131,33 +138,33 @@ test("single-episode playback failure advises an explicit script edit", async ()
 
 test("accepts exactly the playback limit and rejects immediately above it", async () => {
   scenes[0]!.duration = String(21600 - 13);
-  assert.equal((await estimateMovie(7, "16:9"))?.canQueue, true);
+  assert.equal((await estimateMovie(1, 7, "16:9"))?.canQueue, true);
   scenes[0]!.duration = String(21600 - 12);
-  assert.equal((await estimateMovie(7, "16:9"))?.canQueue, false);
+  assert.equal((await estimateMovie(1, 7, "16:9"))?.canQueue, false);
 });
 
 test("accepts exactly the card limit and rejects an extra page", async () => {
   scenes[0]!.text = Array(1998 * 13).fill("a").join("\n");
   scenes[0]!.duration = "1";
-  assert.equal((await estimateMovie(7, "16:9"))?.cards, 2000);
+  assert.equal((await estimateMovie(1, 7, "16:9"))?.cards, 2000);
   scenes[0]!.text += "\na";
-  const result = await estimateMovie(7, "16:9");
+  const result = await estimateMovie(1, 7, "16:9");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /2000 storyboard card limit/);
 });
 
 test("rejects oversized series metadata without reading script content", async () => {
   episodes = Array.from({ length: 2001 }, (_, index) => ({ id: index + 1, summary: "" }));
-  assert.equal((await estimateMovie(undefined, "16:9"))?.canQueue, false);
+  assert.equal((await estimateMovie(1, undefined, "16:9"))?.canQueue, false);
   assert.equal(reads, 1);
 });
 
 test("bounds large script text and handles missing or incomplete episodes", async () => {
   scenes[0]!.text = "x".repeat(2_000_000);
-  assert.equal((await estimateMovie(7, "16:9"))?.canQueue, false);
+  assert.equal((await estimateMovie(1, 7, "16:9"))?.canQueue, false);
   scenes = [];
-  assert.match((await estimateMovie(7, "16:9"))!.message, /complete each selected episode/);
-  assert.equal(await estimateMovie(999, "16:9"), null);
+  assert.match((await estimateMovie(1, 7, "16:9"))!.message, /complete each selected episode/);
+  assert.equal(await estimateMovie(1, 999, "16:9"), null);
 });
 
 test("many short scenes fit within the original deadline using bounded batches", async () => {
@@ -168,7 +175,7 @@ test("many short scenes fit within the original deadline using bounded batches",
   }));
   // Per-scene reads would need over 15 seconds; batches need just 22 reads.
   readDelayMs = 8;
-  const result = await estimateMovie(undefined, "16:9");
+  const result = await estimateMovie(1, undefined, "16:9");
   assert.equal(result?.canQueue, true);
   assert.equal(result?.cards, 2000);
   assert.equal(result?.playbackSeconds, 9 * 6 + 7 + 1990 * 5);
@@ -180,7 +187,7 @@ test("rejects aggregate text overflow before fetching any scene scripts", async 
   scenes = Array.from({ length: 100 }, (_, index) => ({
     id: index + 1, episodeId: 7, duration: "1", text: "a".repeat(Math.floor(textBudget / 100) + 1),
   }));
-  const result = await estimateMovie(7, "16:9");
+  const result = await estimateMovie(1, 7, "16:9");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /saved script text exceeds/);
   assert.equal(reads, 2);
@@ -191,7 +198,7 @@ test("rejects oversized scene metadata without reading script content", async ()
   scenes = Array.from({ length: 2001 }, (_, index) => ({
     id: index + 1, episodeId: 7, duration: "1", text: "Short.",
   }));
-  const result = await estimateMovie(7, "16:9");
+  const result = await estimateMovie(1, 7, "16:9");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /2000 storyboard card limit/);
   assert.equal(reads, 2);
@@ -204,7 +211,7 @@ test("text caps accommodate uneven scene lengths without truncating a valid scri
   }));
   for (const aspectRatio of ["16:9", "9:16"] as const) {
     allocatedText = 0;
-    const result = await estimateMovie(7, aspectRatio);
+    const result = await estimateMovie(1, 7, aspectRatio);
     const layout = movieScenePages({ content: scenes[0]!.text, synopsis: "" }, aspectRatio === "9:16");
     assert.equal(result?.canQueue, true);
     assert.equal(result?.cards, 102 + layout.pageCount);
@@ -216,7 +223,7 @@ test("rejects growing or deleted scripts rather than estimating capped or missin
   for (const change of [() => { scenes[0]!.text += " More dialogue."; }, () => { scenes = []; }]) {
     scenes = [{ id: 1, episodeId: 7, duration: "1", text: "Original." }];
     beforeTextRead = change;
-    const result = await estimateMovie(7, "16:9");
+    const result = await estimateMovie(1, 7, "16:9");
     assert.equal(result?.canQueue, false);
     assert.match(result!.message, /script changed.*Check again/);
     allocatedText = 0;
@@ -279,7 +286,7 @@ for (const aspectRatio of ["16:9", "9:16"] as const) {
         lineCount > pageSize ? 2 : 1);
     }
     const expected = rendererEstimate(portrait);
-    const result = await estimateMovie(7, aspectRatio);
+    const result = await estimateMovie(1, 7, aspectRatio);
     assert.equal(result?.canQueue, true);
     assert.equal(result?.cards, expected.cards);
     assert.equal(result?.playbackSeconds, expected.playbackSeconds);
@@ -299,7 +306,7 @@ for (const aspectRatio of ["16:9", "9:16"] as const) {
       const expected = rendererEstimate(portrait);
       assert.equal(expected.cards, movieLimits.frames + extra);
       assert.ok(expected.playbackSeconds < movieLimits.playbackSeconds);
-      const result = await estimateMovie(7, aspectRatio);
+      const result = await estimateMovie(1, 7, aspectRatio);
       assert.equal(result?.canQueue, extra === 0);
       if (extra) {
         assert.match(result!.message, /2000 storyboard card limit/);
@@ -319,7 +326,7 @@ for (const aspectRatio of ["16:9", "9:16"] as const) {
       scenes[100]!.duration = String(movieLimits.playbackSeconds - 13 - 100 * 5 + extra);
       const expected = rendererEstimate(portrait);
       assert.equal(expected.playbackSeconds, movieLimits.playbackSeconds + extra);
-      const result = await estimateMovie(7, aspectRatio);
+      const result = await estimateMovie(1, 7, aspectRatio);
       assert.equal(result?.canQueue, extra === 0);
       if (extra) {
         assert.match(result!.message, /6 hour playback limit/);
@@ -347,7 +354,7 @@ for (const aspectRatio of ["16:9", "9:16"] as const) {
       const expected = rendererEstimate(portrait);
       assert.ok(expected.cards < movieLimits.frames);
       assert.ok(expected.playbackSeconds < movieLimits.playbackSeconds);
-      const result = await estimateMovie(7, aspectRatio);
+      const result = await estimateMovie(1, 7, aspectRatio);
       assert.equal(result?.canQueue, extra === 0);
       if (extra) {
         assert.match(result!.message, /saved script text exceeds the bounded movie estimate/);
@@ -368,7 +375,7 @@ for (const aspectRatio of ["16:9", "9:16"] as const) {
       const prefix = "你好 مرحبا cafe\u0301 " + "😀".repeat(32);
       scenes[100]!.text = prefix + " ".repeat(units - prefix.length);
       assert.ok(length(scenes[100]!.text) < textBudget, "PG metadata alone admits the script");
-      const result = await estimateMovie(7, aspectRatio);
+      const result = await estimateMovie(1, 7, aspectRatio);
       assert.equal(result?.canQueue, extra === 0);
       if (extra) {
         assert.throws(() => rendererEstimate(portrait), /Movie script text is too large/);
@@ -393,7 +400,7 @@ for (const aspectRatio of ["16:9", "9:16"] as const) {
     beforeTextRead = () => {
       if (textReads === 2) scenes[100]!.text += "👨‍👩‍👧‍👦".repeat(1000);
     };
-    const result = await estimateMovie(7, aspectRatio);
+    const result = await estimateMovie(1, 7, aspectRatio);
     assert.equal(result?.canQueue, false);
     assert.match(result!.message, /script changed.*Check again/);
     assert.equal(fetchedScripts.get(101), original, "SQL left caps the changed row at its original code-point length");
@@ -416,7 +423,7 @@ test("all batches share the five-second deadline and stop on cancellation", asyn
   beforeTextRead = () => {
     if (textReads === 2) controller.abort(new Error("Overall deadline expired"));
   };
-  await assert.rejects(estimateMovie(7, "16:9"), /Overall deadline expired/);
+  await assert.rejects(estimateMovie(1, 7, "16:9"), /Overall deadline expired/);
   assert.equal(timeout.mock.callCount(), 1);
   assert.equal(textReads, 2);
   assert.equal(reads, 4);

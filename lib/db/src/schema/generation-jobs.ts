@@ -30,6 +30,9 @@ export const generationJobsTable = pgTable("generation_jobs", {
   startedAt: timestamp("started_at", { withTimezone: true }),
   completedAt: timestamp("completed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, table => [index("generation_jobs_status_id").on(table.status, table.id)]);
+}, table => [
+  index("generation_jobs_status_id").on(table.status, table.id),
+  index("generation_jobs_user_created").on(table.userId, table.createdAt),
+]);
 
 export type GenerationJob = typeof generationJobsTable.$inferSelect;

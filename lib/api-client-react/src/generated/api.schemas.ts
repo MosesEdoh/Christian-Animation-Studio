@@ -205,6 +205,46 @@ export interface StudioExport {
   createdAt: string;
 }
 
+export type CreditSummaryLimits = {
+  concurrent: number;
+  perDay: number;
+  perMonth: number;
+};
+
+export type CreditSummaryUsage = {
+  active: number;
+  today: number;
+  month: number;
+};
+
+export type CreditEntryKind = typeof CreditEntryKind[keyof typeof CreditEntryKind];
+
+
+export const CreditEntryKind = {
+  grant: 'grant',
+  purchase: 'purchase',
+  charge: 'charge',
+  refund: 'refund',
+  adjustment: 'adjustment',
+} as const;
+
+export interface CreditEntry {
+  id: number;
+  delta: number;
+  kind: CreditEntryKind;
+  note: string;
+  createdAt: string;
+}
+
+export interface CreditSummary {
+  /** False while the studio does not charge credits. */
+  enabled: boolean;
+  balance: number;
+  limits: CreditSummaryLimits;
+  usage: CreditSummaryUsage;
+  entries: CreditEntry[];
+}
+
 export type GenerationModelKind = typeof GenerationModelKind[keyof typeof GenerationModelKind];
 
 
@@ -423,6 +463,33 @@ export interface Project {
   audience: string;
   seasonLabel: string;
   activeEpisodeId: number;
+}
+
+/**
+ * starter copies the sample "The Lightbearer" season; blank starts with one empty episode
+ */
+export type ProjectCreateTemplate = typeof ProjectCreateTemplate[keyof typeof ProjectCreateTemplate];
+
+
+export const ProjectCreateTemplate = {
+  starter: 'starter',
+  blank: 'blank',
+} as const;
+
+export interface ProjectCreate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  title: string;
+  /** @maxLength 600 */
+  logline?: string;
+  /** @maxLength 120 */
+  audience?: string;
+  /** @maxLength 120 */
+  seasonLabel?: string;
+  /** starter copies the sample "The Lightbearer" season; blank starts with one empty episode */
+  template?: ProjectCreateTemplate;
 }
 
 export interface ProjectUpdate {

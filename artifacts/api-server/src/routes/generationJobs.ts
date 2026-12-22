@@ -1,11 +1,8 @@
 import { Router } from "express";
-import { desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import {
   db,
   generationJobsTable,
-  studioAssetsTable,
-  studioCharactersTable,
-  studioShotsTable,
   type GenerationJob,
 } from "@workspace/db";
 import {
@@ -15,6 +12,7 @@ import {
   CreateGenerationJobResponse,
   GetGenerationJobParams,
   GetGenerationJobResponse,
+  GetStudioCreditsResponse,
   ListGenerationJobsQueryParams,
   ListGenerationJobsResponse,
   ListGenerationModelsResponse,
@@ -22,6 +20,8 @@ import {
 import { MODELS, findModel, normalizeGenerationParams, type GenerationParams } from "../lib/generation/models";
 import { referenceObjectPath } from "../lib/generation/referenceImages";
 import { cancelGenerationJob, wakeGenerationWorker } from "../lib/generation/worker";
+import { acceptGenerationJob, creditSummary, GenerationNotAllowedError } from "../lib/credits";
+import { userOwnsObject } from "../lib/projectAccess";
 
 const MAX_PENDING_JOBS = 32;
 const router = Router();
@@ -63,25 +63,18 @@ export function sameGenerationRequest(
     && JSON.stringify(stored.referenceImageUrls ?? []) === JSON.stringify(params.referenceImageUrls);
 }
 
-/** Only images already saved in the studio may be sent to a provider. */
-async function unknownReferences(urls: string[]): Promise<string[]> {
+/** Only the creator's own saved images may be sent to a provider. */
+async function unknownReferences(urls: string[], userId: string): Promise<string[]> {
   const unknown: string[] = [];
   for (const url of urls) {
-    const objectPath = referenceObjectPath(url);
-    if (!objectPath) { unknown.push(url); continue; }
-    const forms = [objectPath, `/api/storage${objectPath}`];
-    const [asset] = await db.select({ id: studioAssetsTable.id }).from(studioAssetsTable)
-      .where(inArray(studioAssetsTable.objectPath, forms)).limit(1);
-    if (asset) continue;
-    const [shot] = await db.select({ id: studioShotsTable.id }).from(studioShotsTable)
-      .where(inArray(studioShotsTable.referenceImageUrl, forms)).limit(1);
-    if (shot) continue;
-    const [character] = await db.select({ id: studioCharactersTable.id }).from(studioCharactersTable)
-      .where(inArray(studioCharactersTable.referenceImageUrl, forms)).limit(1);
-    if (!character) unknown.push(url);
+    if (!referenceObjectPath(url) || !await userOwnsObject(url, userId)) unknown.push(url);
   }
   return unknown;
 }
+
+router.get("/studio/credits", async (req, res): Promise<void> => {
+  res.json(GetStudioCreditsResponse.parse(await creditSummary(req.dbUser!.id)));
+});
 
 router.get("/studio/generation/models", (_req, res): void => {
   res.json(ListGenerationModelsResponse.parse(MODELS.map(model => ({
@@ -102,7 +95,10 @@ router.get("/studio/generation/jobs", async (req, res): Promise<void> => {
   const parsed = ListGenerationJobsQueryParams.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: "Choose a valid job cursor and page size (1–100)." }); return; }
   const rows = await db.select().from(generationJobsTable)
-    .where(parsed.data.beforeId === undefined ? undefined : lt(generationJobsTable.id, parsed.data.beforeId))
+    .where(and(
+      eq(generationJobsTable.userId, req.dbUser!.id),
+      parsed.data.beforeId === undefined ? undefined : lt(generationJobsTable.id, parsed.data.beforeId),
+    ))
     .orderBy(desc(generationJobsTable.id)).limit(parsed.data.limit ?? 50);
   res.json(ListGenerationJobsResponse.parse(rows.map(generationJobView)));
 });
@@ -116,6 +112,7 @@ router.post("/studio/generation/jobs", async (req, res): Promise<void> => {
   const normalized = normalizeGenerationParams(model, input);
   if (!normalized.ok) { res.status(400).json({ error: normalized.error }); return; }
   const params = normalized.params;
+  const userId = req.dbUser!.id;
 
   // Look up a repeated request before other checks, so a lost response stays
   // recoverable even after the job finishes or the queue fills.
@@ -123,7 +120,7 @@ router.post("/studio/generation/jobs", async (req, res): Promise<void> => {
     if (!requestId) return false;
     const [existing] = await db.select().from(generationJobsTable).where(eq(generationJobsTable.requestId, requestId));
     if (!existing) return false;
-    if (!sameGenerationRequest(existing, model!.id, params)) {
+    if (existing.userId !== userId || !sameGenerationRequest(existing, model!.id, params)) {
       res.status(409).json({ error: "This request ID was already used for a different job. Use a new request ID." });
     } else {
       res.status(202).json(CreateGenerationJobResponse.parse(generationJobView(existing)));
@@ -139,7 +136,7 @@ router.post("/studio/generation/jobs", async (req, res): Promise<void> => {
       });
       return;
     }
-    if ((await unknownReferences(params.referenceImageUrls)).length) {
+    if ((await unknownReferences(params.referenceImageUrls, userId)).length) {
       res.status(400).json({ error: "Use reference images saved in the studio." });
       return;
     }
@@ -153,15 +150,21 @@ router.post("/studio/generation/jobs", async (req, res): Promise<void> => {
   }
 
   // The unique request ID arbitrates concurrent submissions across API instances.
-  const [job] = await db.insert(generationJobsTable).values({
-    requestId: requestId ?? null,
-    userId: req.dbUser?.id ?? null,
-    kind: model.kind,
-    model: model.id,
-    provider: model.provider,
-    params,
-    costCredits: model.costCredits,
-  }).onConflictDoNothing({ target: generationJobsTable.requestId }).returning();
+  let job: GenerationJob | undefined;
+  try {
+    job = await acceptGenerationJob(userId, {
+      requestId: requestId ?? null,
+      kind: model.kind,
+      model: model.id,
+      provider: model.provider,
+      params,
+      costCredits: model.costCredits,
+    });
+  } catch (error) {
+    if (!(error instanceof GenerationNotAllowedError)) throw error;
+    res.status(error.statusCode).json({ error: error.message });
+    return;
+  }
   if (!job) {
     if (await replayRequest()) return;
     res.status(503).json({ error: "Could not recover the generation request. Retry with the same request ID." });
@@ -174,7 +177,10 @@ router.post("/studio/generation/jobs", async (req, res): Promise<void> => {
 router.get("/studio/generation/jobs/:id", async (req, res): Promise<void> => {
   const parsed = GetGenerationJobParams.safeParse(req.params);
   if (!parsed.success) { res.status(404).json({ error: "Job not found" }); return; }
-  const [job] = await db.select().from(generationJobsTable).where(eq(generationJobsTable.id, parsed.data.id));
+  const [job] = await db.select().from(generationJobsTable).where(and(
+    eq(generationJobsTable.id, parsed.data.id),
+    eq(generationJobsTable.userId, req.dbUser!.id),
+  ));
   if (!job) { res.status(404).json({ error: "Job not found" }); return; }
   res.json(GetGenerationJobResponse.parse(generationJobView(job)));
 });
@@ -182,7 +188,7 @@ router.get("/studio/generation/jobs/:id", async (req, res): Promise<void> => {
 router.post("/studio/generation/jobs/:id/cancel", async (req, res): Promise<void> => {
   const parsed = CancelGenerationJobParams.safeParse(req.params);
   if (!parsed.success) { res.status(404).json({ error: "Job not found" }); return; }
-  const job = await cancelGenerationJob(parsed.data.id);
+  const job = await cancelGenerationJob(parsed.data.id, req.dbUser!.id);
   if (!job) { res.status(404).json({ error: "Job not found" }); return; }
   res.json(CancelGenerationJobResponse.parse(generationJobView(job)));
 });

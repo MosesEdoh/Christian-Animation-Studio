@@ -33,7 +33,7 @@ test("development movie migrations preserve history and restore the worker query
     const connection = new URL(process.env.DATABASE_URL!);
     connection.searchParams.set("options", `-c search_path=${schema}`);
     const migrate = async () => {
-      for (const name of ["request-id", "size-bytes"]) {
+      for (const name of ["request-id", "size-bytes", "project-id"]) {
         await exec(process.execPath, ["--import", "tsx", `../../lib/db/src/migrate-movie-${name}.ts`], {
           env: { ...process.env, DATABASE_URL: connection.toString() },
           timeout: 15_000,
@@ -43,7 +43,7 @@ test("development movie migrations preserve history and restore the worker query
     await migrate();
     await migrate();
     const after = (await client.query("SELECT * FROM studio_exports ORDER BY id")).rows;
-    assert.deepEqual(after, before.map(row => ({ ...row, request_id: null, size_bytes: null })));
+    assert.deepEqual(after, before.map(row => ({ ...row, request_id: null, size_bytes: null, project_id: null })));
     const isolatedDb = drizzle(client);
     // Match movieRenderer's queued-candidate read, including every schema column.
     const candidates = await isolatedDb.select().from(studioExportsTable)

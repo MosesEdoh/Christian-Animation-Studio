@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { assetSrc, downloadSeriesPackage } from './lib/seriesPackage';
 import { useUser } from '@clerk/react';
@@ -8,6 +8,8 @@ import { EpisodeDownload } from './components/EpisodeDownload';
 import { ChildProfilesPanel } from './components/ChildProfilesPanel';
 import { BrandScreen, LandingPage, LoadingScreen } from './components/PublicPages';
 import { ConfirmDialog, ModalScrim, useDialogBehavior } from './components/Dialog';
+import { ProjectSwitchedContext, ProjectSwitcher } from './components/ProjectSwitcher';
+import { CreditsButton } from './components/CreditsButton';
 import {
   AlertTriangle,
   Aperture,
@@ -44,6 +46,7 @@ import {
 import {
   getGetStudioTrustedDeviceStatusQueryKey,
   getGetStudioBootstrapQueryKey,
+  getGetStudioCreditsQueryKey,
   customFetch,
   useCheckSceneContent,
   useCompleteStudioEpisode,
@@ -136,13 +139,20 @@ function Home() {
 }
 function StudioGate() {
   const { user, isLoaded } = useUser();
+  // Bumped on every project switch so the workspace restarts with no leftover edits.
+  const [projectEpoch, setProjectEpoch] = useState(0);
+  const onProjectSwitched = useCallback(() => setProjectEpoch(epoch => epoch + 1), []);
   if (!isLoaded) return <LoadingScreen message="Checking private studio access…" />;
   if (!user) return <Redirect to="/" />;
   const authUser: AuthUser = {
     id: user.externalId ?? user.id, email: user.primaryEmailAddress?.emailAddress ?? null,
     firstName: user.firstName, lastName: user.lastName, profileImageUrl: user.imageUrl,
   };
-  return <TrustedDeviceGate><StudioWorkspace key={authUser.id} authUser={authUser} /></TrustedDeviceGate>;
+  return <TrustedDeviceGate>
+    <ProjectSwitchedContext.Provider value={onProjectSwitched}>
+      <StudioWorkspace key={`${authUser.id}:${projectEpoch}`} authUser={authUser} />
+    </ProjectSwitchedContext.Provider>
+  </TrustedDeviceGate>;
 }
 
 function TrustedDeviceGate({ children }: { children: ReactNode }) {
@@ -192,7 +202,7 @@ function TrustedDeviceGate({ children }: { children: ReactNode }) {
     return <BrandScreen step="Final step · Secure this browser">
       <span className="brand-screen-icon" aria-hidden="true"><ShieldCheck size={20} /></span>
       <h1 className="brand-screen-title">Trust this browser</h1>
-      <p className="brand-screen-copy">Use a verified email to add this browser. Afterward, any verified email signed in here can access the same shared studio.</p>
+      <p className="brand-screen-copy">Use a verified email to add this browser. It opens your studio only: other accounts signed in here must be trusted separately.</p>
       <ul className="brand-screen-list">
         <li><Check size={14} aria-hidden="true" /> Unlocks private scripts, reference images, and videos</li>
         <li><Check size={14} aria-hidden="true" /> Only trust a computer or phone you control</li>
@@ -832,6 +842,7 @@ function StudioWorkspace({ authUser }: { authUser: AuthUser }) {
           notify('Your Google video clip is ready to preview and download.');
         },
         onError: (error) => notify(error instanceof Error ? error.message : 'Google could not generate this clip.', 'error'),
+        onSettled: () => void queryClient.invalidateQueries({ queryKey: getGetStudioCreditsQueryKey() }),
       },
     );
   };
@@ -1002,7 +1013,7 @@ function StudioWorkspace({ authUser }: { authUser: AuthUser }) {
         <div className="content-wrap">
           <div className="error-panel" data-testid="panel-bootstrap-error">
             <h2>Studio access unavailable</h2>
-            <p>{bootstrapQuery.error instanceof Error ? bootstrapQuery.error.message : 'Try reconnecting to the shared studio.'}</p>
+            <p>{bootstrapQuery.error instanceof Error ? bootstrapQuery.error.message : 'Try reconnecting to your studio.'}</p>
             <LogoutButton />
             <button
               type="button"
@@ -1103,6 +1114,7 @@ function WorkspaceFrame({
               <div className="brand-kicker">private animation room</div>
             </div>
           </div>
+          <ProjectSwitcher project={project} />
           <div className="room-label">The room</div>
           <nav className="side-nav" aria-label="Studio views">
             {navItems.map((item) => {
@@ -1140,6 +1152,7 @@ function WorkspaceFrame({
             </div>
             <div className="topbar-actions">
               <span className="status-pill hide-sm"><span className="signal-dot" /> {project?.seasonLabel ?? 'Workspace ready'}</span>
+              {authUser ? <CreditsButton /> : null}
               {authUser && onManageProfiles ? <button type="button" className="btn btn-quiet guardian-controls-button" onClick={onManageProfiles} data-testid="button-open-guardian-controls" aria-label="Guardian controls" title="Guardian controls"><UsersRound size={14} aria-hidden="true" /> <span className="hide-sm">Guardian controls</span></button> : null}
               {!authChecked ? null : authUser ? (
                 <LogoutButton testId="link-sign-out" />

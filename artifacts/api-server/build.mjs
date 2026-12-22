@@ -10,6 +10,21 @@ globalThis.require = createRequire(import.meta.url);
 
 const artifactDir = path.dirname(fileURLToPath(import.meta.url));
 
+// Local preview login (PC development only): swap Clerk for a fixed local creator.
+const useLocalPreviewLogin =
+  process.env.LOCAL_DEV_AUTH === "1" &&
+  process.env.NODE_ENV !== "production" &&
+  !process.env.REPL_ID;
+const localPreviewLoginPlugin = {
+  name: "local-preview-login",
+  setup(build) {
+    build.onResolve({ filter: /^@clerk\/express$/ }, () => ({
+      path: path.resolve(artifactDir, "src/dev/localClerk.ts"),
+    }));
+  },
+};
+if (useLocalPreviewLogin) console.warn("[build] LOCAL_DEV_AUTH=1: using local preview login instead of Clerk");
+
 async function buildAll() {
   const distDir = path.resolve(artifactDir, "dist");
   await rm(distDir, { recursive: true, force: true });
@@ -103,6 +118,7 @@ async function buildAll() {
     ],
     sourcemap: "linked",
     plugins: [
+      ...(useLocalPreviewLogin ? [localPreviewLoginPlugin] : []),
       // pino relies on workers to handle logging, instead of externalizing it we use a plugin to handle it
       esbuildPluginPino({ transports: ["pino-pretty"] })
     ],

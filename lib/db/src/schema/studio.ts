@@ -5,18 +5,24 @@ import {
   serial,
   text,
   timestamp,
+  index,
+  varchar,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
+// Every project belongs to one creator. Projects created before accounts existed
+// have no owner until LEGACY_PROJECT_OWNER_ID claims them (see lib/projectAccess).
 export const studioProjectsTable = pgTable("studio_projects", {
   id: serial("id").primaryKey(),
+  ownerUserId: varchar("owner_user_id", { length: 255 }),
   title: text("title").notNull(),
   logline: text("logline").notNull(),
   audience: text("audience").notNull(),
   seasonLabel: text("season_label").notNull(),
   activeEpisodeId: integer("active_episode_id").notNull().default(1),
-});
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [index("studio_projects_owner_idx").on(table.ownerUserId)]);
 
 export const studioEpisodesTable = pgTable("studio_episodes", {
   id: serial("id").primaryKey(),
@@ -97,6 +103,7 @@ export const studioAssetsTable = pgTable("studio_assets", {
 export const studioExportsTable = pgTable("studio_exports", {
   id: serial("id").primaryKey(),
   requestId: text("request_id").unique(),
+  projectId: integer("project_id"),
   episodeId: integer("episode_id"),
   aspectRatio: text("aspect_ratio").notNull(),
   quality: text("quality").notNull(),
@@ -109,9 +116,16 @@ export const studioExportsTable = pgTable("studio_exports", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Who may read a private stored file (uploads, generated clips, movies).
+export const studioObjectOwnersTable = pgTable("studio_object_owners", {
+  objectPath: text("object_path").primaryKey(),
+  ownerUserId: varchar("owner_user_id", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [index("studio_object_owners_owner_idx").on(table.ownerUserId)]);
+
 export const insertStudioProjectSchema = createInsertSchema(
   studioProjectsTable,
-).omit({ id: true });
+).omit({ id: true, createdAt: true });
 export const insertStudioEpisodeSchema = createInsertSchema(
   studioEpisodesTable,
 ).omit({ id: true });

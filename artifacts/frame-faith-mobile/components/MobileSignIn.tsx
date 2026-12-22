@@ -98,7 +98,7 @@ export function MobileSignIn() {
       <Text style={{ fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.4, color: colors.coral }}>{verification ? 'ONE LAST STEP' : register ? 'JOIN THE STUDIO' : 'WELCOME BACK'}</Text>
       <Text accessibilityRole="header" style={{ fontSize: 30, lineHeight: 36, fontFamily: fonts.serif, color: colors.foreground }}>{verification ? 'Verify your email' : register ? 'Create an account' : 'Your private studio'}</Text>
       <Text style={{ fontFamily: fonts.regular, fontSize: 15, lineHeight: 22, color: colors.mutedForeground }}>
-        {verification ? `We sent a code to ${emailAddress || 'your email'}. Enter it below to continue.` : 'Use any verified email, then trust each device before opening the shared studio.'}
+        {verification ? `We sent a code to ${emailAddress || 'your email'}. Enter it below to continue.` : 'Use any verified email, then trust each device before opening your studio.'}
       </Text>
     </View>
     {!verification ? (

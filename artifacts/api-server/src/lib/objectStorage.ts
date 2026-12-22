@@ -9,8 +9,19 @@ import {
   ObjectPermission,
   setObjectAclPolicy,
 } from './objectAcl';
+import {
+  LOCAL_BUCKET,
+  LOCAL_UPLOAD_ROUTE,
+  LocalStorage,
+  localObjectStorageRoot,
+  signLocalUploadUrl,
+} from './localObjectStorage';
 
 const REPLIT_SIDECAR_ENDPOINT = 'http://127.0.0.1:1106';
+
+// On a PC (LOCAL_OBJECT_STORAGE_DIR set, not on Replit) files are kept on local disk.
+const localRoot = localObjectStorageRoot();
+export const usingLocalObjectStorage = localRoot !== null;
 
 // Outside Replit, provide a Google Cloud service account: either the key JSON in
 // GCS_SERVICE_ACCOUNT_JSON (handy on hosts without a file system for secrets) or
@@ -51,9 +62,9 @@ const replitSidecarOptions: StorageOptions = {
   projectId: '',
 };
 
-export const objectStorageClient = new Storage(
-  usesServiceAccount ? serviceAccountOptions() : replitSidecarOptions,
-);
+export const objectStorageClient: Storage = localRoot
+  ? (new LocalStorage(localRoot) as unknown as Storage)
+  : new Storage(usesServiceAccount ? serviceAccountOptions() : replitSidecarOptions);
 
 export class ObjectNotFoundError extends Error {
   constructor() {
@@ -86,7 +97,7 @@ export class ObjectStorageService {
   }
 
   getPrivateObjectDir(): string {
-    const dir = process.env.PRIVATE_OBJECT_DIR || '';
+    const dir = process.env.PRIVATE_OBJECT_DIR || (usingLocalObjectStorage ? `/${LOCAL_BUCKET}/private` : '');
     if (!dir) {
       throw new Error(
         "PRIVATE_OBJECT_DIR not set. Create a bucket in 'Object Storage' " +
@@ -136,7 +147,7 @@ export class ObjectStorageService {
     return new Response(webStream, { headers });
   }
 
-  async getObjectEntityUploadURL(): Promise<string> {
+  async getObjectEntityUploadURL(baseUrl?: string): Promise<string> {
     const privateObjectDir = this.getPrivateObjectDir();
     if (!privateObjectDir) {
       throw new Error(
@@ -146,6 +157,10 @@ export class ObjectStorageService {
     }
 
     const objectId = randomUUID();
+    if (usingLocalObjectStorage) {
+      if (!baseUrl) throw new Error('A base URL is needed for local uploads');
+      return signLocalUploadUrl(baseUrl, `uploads/${objectId}`, 900);
+    }
     const fullPath = `${privateObjectDir}/uploads/${objectId}`;
 
     const { bucketName, objectName } = parseObjectPath(fullPath);
@@ -185,6 +200,12 @@ export class ObjectStorageService {
   }
 
   normalizeObjectEntityPath(rawPath: string): string {
+    if (usingLocalObjectStorage && /^https?:\/\//.test(rawPath)) {
+      const { pathname } = new URL(rawPath);
+      if (pathname.startsWith(LOCAL_UPLOAD_ROUTE)) {
+        return `/objects/${pathname.slice(LOCAL_UPLOAD_ROUTE.length)}`;
+      }
+    }
     if (!rawPath.startsWith('https://storage.googleapis.com/')) {
       return rawPath;
     }

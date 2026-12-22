@@ -77,3 +77,21 @@ The studio provides a dashboard, screenplay editor, AI co-writer, audience safet
 ## Pointers
 
 - See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+
+## Creator accounts (multi-user studio)
+
+- Every project has an owner (`studio_projects.owner_user_id`); each creator only sees and changes their own projects, episodes, scenes, shots, characters, clips, movies and files. Access rules live in `artifacts/api-server/src/lib/projectAccess.ts`.
+- First visit: a creator gets their own copy of the sample season. The sidebar project switcher lists, creates (blank or sample) and switches projects (`/api/studio/projects`).
+- Private files are recorded in `studio_object_owners`; `/api/storage/objects/*` serves a file only to its owner.
+- A trusted browser only opens the studio for the creator who trusted it.
+- **Projects made before accounts existed** have no owner and are hidden from everyone until `LEGACY_PROJECT_OWNER_ID` is set to that creator's Clerk `userId` session claim (their Clerk external ID, or Clerk user ID). They are claimed on that creator's next visit.
+- `pnpm test:tenancy` proves creators are isolated. It needs `TENANCY_DATABASE_URL` pointing at a disposable database whose name ends in `_test`, with the schema pushed.
+
+## Credits and limits
+
+- `generation_jobs` records every AI video or image request, including shot clips made in the storyboard. Creators only see and cancel their own.
+- Limits per creator always apply: `GENERATION_MAX_ACTIVE` (3), `GENERATION_MAX_PER_DAY` (30), `GENERATION_MAX_PER_MONTH` (300).
+- Credits are charged only when `CREDITS_ENFORCED=1`. Prices per model are `costCredits` in `artifacts/api-server/src/lib/generation/models.ts`.
+- `credit_ledger` is append-only and a balance is the sum of its rows. Never edit or delete rows; add a new one. Failed jobs, and jobs cancelled before they start, are refunded once (`artifacts/api-server/src/lib/credits.ts`).
+- Give credits by hand: `pnpm --filter @workspace/api-server exec tsx scripts/grant-credits.ts <userId> <amount> <reference> [note]`.
+- `pnpm test:tenancy` also covers credits.

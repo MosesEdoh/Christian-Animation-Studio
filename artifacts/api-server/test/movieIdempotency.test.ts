@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { db, pool, studioExportsTable } from "@workspace/db";
 import { movieDb } from "../src/lib/movieRenderer";
 import movieRoutes from "../src/routes/movieExports";
+import { projectResolver } from "../src/lib/projectAccess";
 
 // Exercise the real route against PostgreSQL in an isolated schema, including
 // the actual unique index and concurrent inserts. Never touch saved movie rows.
@@ -24,7 +25,7 @@ before(async () => {
   await client.query(`SET search_path TO "${schema}"`);
   await client.query(`
     CREATE TABLE studio_exports (
-      id serial PRIMARY KEY, request_id text UNIQUE, episode_id integer,
+      id serial PRIMARY KEY, request_id text UNIQUE, project_id integer, episode_id integer,
       aspect_ratio text NOT NULL, quality text NOT NULL,
       status text NOT NULL DEFAULT 'queued', progress integer NOT NULL DEFAULT 0,
       object_path text, size_bytes bigint, error text, started_at timestamptz,
@@ -34,10 +35,12 @@ before(async () => {
       id integer PRIMARY KEY, project_id integer, number integer, title text,
       summary text, status text, progress integer, duration text
     );
-    INSERT INTO studio_episodes VALUES (1), (2);
+    INSERT INTO studio_episodes (id, project_id) VALUES (1, 1), (2, 1);
   `);
   const app = express();
   app.use(express.json());
+  // The studio guard normally resolves the signed-in creator; their project is 1.
+  app.use((req, _res, next) => { req.dbUser = { id: "creator" } as never; next(); });
   app.use("/api", movieRoutes);
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>(resolve => server.once("listening", resolve));
@@ -45,6 +48,7 @@ before(async () => {
 });
 beforeEach(async () => {
   await client.query("TRUNCATE studio_exports RESTART IDENTITY");
+  mock.method(projectResolver, "activeProjectFor", async () => ({ id: 1 }) as never);
   mock.method(db, "select", isolatedDb.select.bind(isolatedDb));
   mock.method(db, "insert", isolatedDb.insert.bind(isolatedDb));
   // Job admission is tested here, not rendering or access to private storage.

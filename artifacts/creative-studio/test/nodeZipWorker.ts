@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 
 // Both test commands run in a sibling artifact (api-server or creative-studio).
 const require = createRequire(resolve(process.cwd(), '../api-server/package.json'));
-const tsxApi = require.resolve('tsx/esm/api');
+// import() needs a file:// URL, not a bare path (bare paths break on Windows).
+const tsxApi = pathToFileURL(require.resolve('tsx/esm/api')).href;
 
 // Run the actual browser worker entry in a real background thread. Only the
 // browser messaging API is adapted; compression and transfer lists are real.

@@ -113,7 +113,7 @@ export function TrustedDeviceGate({ children }: { children: ReactNode }) {
     return (
       <StateScreen
         title="Trust this device"
-        message="Add this device once to unlock the shared studio. Any verified email signed in here can then open it."
+        message="Add this device once to unlock your studio. It opens for your account only."
       >
         <View style={{ gap: 10 }}>
           {benefits.map((benefit) => (

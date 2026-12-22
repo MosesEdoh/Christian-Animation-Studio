@@ -13,6 +13,7 @@ process.env.DATABASE_URL ??= "postgresql://test:test@localhost/unused";
 const { db, studioExportsTable, studioProjectsTable, studioEpisodesTable, studioScenesTable, studioShotsTable } = await import("@workspace/db");
 const { cancelMovieExport, wakeMovieWorker, exportView, movieDb } = await import("../src/lib/movieRenderer");
 const { default: movieRoutes } = await import("../src/routes/movieExports");
+const { projectResolver } = await import("../src/lib/projectAccess");
 const { storePrivateMedia } = await import("../src/lib/privateMedia");
 const { objectStorageClient, ObjectStorageService } = await import("../src/lib/objectStorage");
 type Row = typeof studioExportsTable.$inferSelect;
@@ -23,7 +24,7 @@ let reference: boolean;
 let stallWrite: ((patch: Partial<Row>, condition: SQL, apply: () => Row[]) => Promise<Row[]> | undefined) | undefined;
 const dialect = new PgDialect();
 const makeJob = (id: number, status: Row["status"] = "queued"): Row => ({
-  id, requestId: null, episodeId: 1, status, aspectRatio: "16:9", quality: "720p",
+  id, requestId: null, projectId: 1, episodeId: 1, status, aspectRatio: "16:9", quality: "720p",
   progress: 0, objectPath: null, sizeBytes: null, error: null, startedAt: null, createdAt: new Date(),
 });
 // Evaluate the worker's real Drizzle predicates, not hand-written cancellation logic.
@@ -72,7 +73,8 @@ beforeEach(() => {
         }] : [];
       const query = {
         where(condition?: SQL) {
-          if (table === studioEpisodesTable && condition) episodeId = dialect.sqlToQuery(condition).params[0] as number;
+          // Episodes are always filtered by project first; a second value is the chosen episode.
+          if (table === studioEpisodesTable && condition) episodeId = dialect.sqlToQuery(condition).params[1] as number | undefined;
           return query;
         },
         limit: async (limit: number) => { framesStarted = true; return result().slice(0, limit); },
@@ -379,9 +381,10 @@ test("cancel route validates IDs, returns missing/conflict errors, and is idempo
       status(value: number) { status = value; return res; },
       json(value: unknown) { body = value; },
     };
-    await handler({ params: { id } }, res, () => {});
+    await handler({ params: { id }, dbUser: { id: "creator" } }, res, () => {});
     return { status, body };
   };
+  mock.method(projectResolver, "activeProjectFor", async () => ({ id: 1 }) as never);
   rows.push(makeJob(1), makeJob(2, "ready"), makeJob(3, "failed"));
   assert.equal((await invoke("bad")).status, 400);
   assert.equal((await invoke("999")).status, 404);

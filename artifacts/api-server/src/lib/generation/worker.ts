@@ -11,6 +11,8 @@ import {
 } from "@workspace/db";
 import { logger } from "../logger";
 import { ObjectStorageService } from "../objectStorage";
+import { refundUnusedCharges } from "../credits";
+import { recordObjectOwner } from "../projectAccess";
 import { storePrivateMedia } from "../privateMedia";
 import type { VideoReferenceImage } from "../video-provider";
 import { ADAPTERS, toGenerationProviderError, type ProviderAdapter } from "./adapters";
@@ -135,6 +137,7 @@ async function recoverExpiredLeases() {
     .where(and(expired, sql`${t.attempts} >= ${MAX_GENERATION_ATTEMPTS}`));
   await workerDb.update(t).set({ status: "queued", startedAt: null })
     .where(and(expired, sql`${t.attempts} < ${MAX_GENERATION_ATTEMPTS}`));
+  await refundUnusedCharges(workerDb);
 }
 
 async function claimNextJob(): Promise<GenerationJob | undefined> {
@@ -171,6 +174,8 @@ async function processJob(job: GenerationJob) {
     const run = runGenerationJob(job, signal);
     activeRun = run;
     const outputs = await run;
+    // Files open only for their owner, so record it before the job shows as done.
+    if (job.userId) for (const output of outputs) await recordObjectOwner(output.objectPath, job.userId);
     const [saved] = await workerDb.update(t)
       .set({ status: "succeeded", outputs, completedAt: new Date(), error: null })
       .where(stillRunning(job)).returning({ id: t.id });
@@ -187,6 +192,7 @@ async function processJob(job: GenerationJob) {
           availableAt: new Date(Date.now() + retryDelayMs(job.attempts, failure.retryAfterSeconds)) }
       : { status: "failed", error: failure.message, completedAt: new Date() })
       .where(stillRunning(job));
+    if (!retry) await refundUnusedCharges(workerDb, job.id);
   } finally {
     clearInterval(poll);
     activeController = null;
@@ -225,12 +231,15 @@ export async function stopGenerationWorker() {
   }
 }
 
-export async function cancelGenerationJob(id: number) {
+export async function cancelGenerationJob(id: number, userId: string) {
   const [cancelled] = await db.update(t)
     .set({ status: "cancelled", completedAt: new Date() })
-    .where(and(eq(t.id, id), inArray(t.status, ["queued", "running"]))).returning();
+    .where(and(eq(t.id, id), eq(t.userId, userId), inArray(t.status, ["queued", "running"]))).returning();
   if (cancelled && activeJob?.id === id) activeController?.abort(new Error("Generation cancelled"));
-  if (cancelled) return cancelled;
-  const [existing] = await db.select().from(t).where(eq(t.id, id));
+  if (cancelled) {
+    await refundUnusedCharges(db, id);
+    return cancelled;
+  }
+  const [existing] = await db.select().from(t).where(and(eq(t.id, id), eq(t.userId, userId)));
   return existing;
 }
