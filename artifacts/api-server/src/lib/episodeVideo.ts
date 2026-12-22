@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { isIP } from "node:net";
@@ -291,7 +291,7 @@ async function concatenateVideoFiles(
   outputPath: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const concatPath = join(directory, `${outputPath.split("/").at(-1)}.txt`);
+  const concatPath = join(directory, `${basename(outputPath)}.txt`);
   await writeFile(concatPath, inputPaths.map(path => `file '${path}'`).join("\n"));
   await runMediaTool(directory, "ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-y",
@@ -315,7 +315,7 @@ async function mixDialogueTrack(
   if (!Number.isFinite(duration) || duration <= 0) {
     throw new Error("The assembled scene duration could not be measured for character dialogue.");
   }
-  const audioPath = join(directory, `${outputPath.split("/").at(-1)}.wav`);
+  const audioPath = join(directory, `${basename(outputPath)}.wav`);
   await writeFile(audioPath, dialogueAudio, { flag: "wx" });
   await runMediaTool(directory, "ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-y",

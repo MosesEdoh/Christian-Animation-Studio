@@ -1,4 +1,4 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createBoundedDatabase, studioEpisodesTable, studioScenesTable } from "@workspace/db";
 import { MovieBudgetError, movieLimits, movieLookup } from "./movieBudget";
 import { moviePageSeconds, movieScenePages, wrapMovieText } from "./movieLayout";
@@ -9,7 +9,7 @@ const scriptBatchSize = 100;
 const scriptText = sql`coalesce(nullif(${studioScenesTable.content}, ''), ${studioScenesTable.synopsis})`;
 const scriptLength = sql<number>`least(length(${scriptText}), ${textBudget + 1})`;
 
-export async function estimateMovie(episodeId: number | undefined, aspectRatio: "16:9" | "9:16") {
+export async function estimateMovie(projectId: number, episodeId: number | undefined, aspectRatio: "16:9" | "9:16") {
   const signal = AbortSignal.timeout(5000);
   const portrait = aspectRatio === "9:16";
   const scope = episodeId === undefined ? "Entire series" : "This episode";
@@ -25,7 +25,8 @@ export async function estimateMovie(episodeId: number | undefined, aspectRatio: 
     id: studioEpisodesTable.id,
     summary: sql<string>`left(${studioEpisodesTable.summary}, 850)`,
   }).from(studioEpisodesTable)
-    .where(episodeId === undefined ? undefined : eq(studioEpisodesTable.id, episodeId))
+    .where(and(eq(studioEpisodesTable.projectId, projectId),
+      episodeId === undefined ? undefined : eq(studioEpisodesTable.id, episodeId)))
     .orderBy(asc(studioEpisodesTable.number)).limit(movieLimits.frames + 1), signal);
   if (!episodes.length) return null;
   if (episodes.length + 1 > movieLimits.frames) return blocked(`exceeds the ${movieLimits.frames} storyboard card limit.`);

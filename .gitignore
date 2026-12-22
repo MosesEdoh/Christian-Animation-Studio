@@ -49,3 +49,4 @@ Thumbs.db
 .local/
 /artifacts/frame-faith-mobile/static-build/
 /generated-artifacts/
+local-storage/

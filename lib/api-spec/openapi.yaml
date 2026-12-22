@@ -473,6 +473,71 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Project"
+  /studio/projects:
+    get:
+      operationId: listStudioProjects
+      tags: [studio]
+      summary: List the signed-in creator's projects
+      responses:
+        "200":
+          description: Projects owned by the signed-in creator, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Project" }
+    post:
+      operationId: createStudioProject
+      tags: [studio]
+      summary: Create a project and switch to it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectCreate"
+      responses:
+        "201":
+          description: Created project, now active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          description: Invalid project details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Project limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /studio/projects/{id}/activate:
+    post:
+      operationId: activateStudioProject
+      tags: [studio]
+      summary: Switch the studio to one of the creator's projects
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: The project that is now active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /studio/characters:
     post:
       operationId: createStudioCharacter
@@ -912,6 +977,18 @@ components:
         seasonLabel: { type: string }
         activeEpisodeId: { type: integer }
       required: [id, title, logline, audience, seasonLabel, activeEpisodeId]
+    ProjectCreate:
+      type: object
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        logline: { type: string, maxLength: 600 }
+        audience: { type: string, maxLength: 120 }
+        seasonLabel: { type: string, maxLength: 120 }
+        template:
+          type: string
+          enum: [starter, blank]
+          description: starter copies the sample "The Lightbearer" season; blank starts with one empty episode
+      required: [title]
     ProjectUpdate:
       type: object
       properties:

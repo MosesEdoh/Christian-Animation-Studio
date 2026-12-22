@@ -5,6 +5,7 @@ import { shadcn } from '@clerk/themes';
 import { useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { activateMovieBatchAccount } from '../lib/movieBatchProgress';
+import { EntryShell } from './EntryScreens';
 
 const clerkPubKey = publishableKeyFromHost(
   window.location.hostname,
@@ -86,17 +87,21 @@ export function ClerkQueryClientCacheInvalidator() {
   return null;
 }
 export function SignInPage() {
-  return <main className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
-    <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
-  </main>;
+  return <EntryShell>
+    <div className="entry-clerk">
+      <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+    </div>
+  </EntryShell>;
 }
 export function SignUpPage() {
-  return <main className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
-    <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
-  </main>;
+  return <EntryShell>
+    <div className="entry-clerk">
+      <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
+    </div>
+  </EntryShell>;
 }
-export function LogoutButton({ testId }: { testId?: string }) {
+export function LogoutButton({ testId, large }: { testId?: string; large?: boolean }) {
   const { signOut } = useClerk();
-  return <button className="btn btn-quiet" data-testid={testId}
+  return <button className={large ? 'btn btn-quiet entry-btn' : 'btn btn-quiet'} data-testid={testId}
     onClick={() => signOut({ redirectUrl: basePath || "/" })}>Sign out</button>;
 }

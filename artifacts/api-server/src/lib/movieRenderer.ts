@@ -62,9 +62,12 @@ async function render(row: ExportRow, budget: MovieBudget) {
   let uploadedPath: string | null = null;
   try {
     signal.throwIfAborted();
-    const [project] = await movieLookup(movieDb.select().from(studioProjectsTable).limit(1), signal);
+    // Each movie belongs to one project; never read another creator's work.
+    const [project] = row.projectId ? await movieLookup(movieDb.select().from(studioProjectsTable)
+      .where(eq(studioProjectsTable.id, row.projectId)).limit(1), signal) : [];
     const episodes = await movieLookup(movieDb.select().from(studioEpisodesTable)
-      .where(row.episodeId ? eq(studioEpisodesTable.id, row.episodeId) : undefined)
+      .where(and(eq(studioEpisodesTable.projectId, row.projectId ?? -1),
+        row.episodeId ? eq(studioEpisodesTable.id, row.episodeId) : undefined))
       .orderBy(asc(studioEpisodesTable.number)).limit(movieLimits.frames + 1), signal);
     const selected = row.episodeId ? episodes.filter(episode => episode.id === row.episodeId) : episodes;
     if (!project || !selected.length) throw new Error("Episode not found");

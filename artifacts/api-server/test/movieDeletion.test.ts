@@ -10,6 +10,7 @@ process.env.DATABASE_URL ??= "postgresql://test:test@localhost/unused";
 const { db, studioExportsTable, studioTrustedDevicesTable, usersTable } = await import("@workspace/db");
 const { default: routes } = await import("../src/routes/index");
 const { ObjectStorageService, ObjectNotFoundError } = await import("../src/lib/objectStorage");
+const { projectResolver } = await import("../src/lib/projectAccess");
 type Row = typeof studioExportsTable.$inferSelect;
 let rows: Row[];
 let events: string[];
@@ -21,14 +22,16 @@ const dialect = new PgDialect();
 const deviceToken = "c".repeat(43);
 const deviceTokenHash = hashTrustedDeviceToken(deviceToken);
 const job = (id: number, status: Row["status"], objectPath: string | null = "/objects/movie.mp4"): Row => ({
-  id, requestId: null, status, objectPath, episodeId: 1, aspectRatio: "16:9", quality: "720p",
+  id, requestId: null, projectId: 1, status, objectPath, episodeId: 1, aspectRatio: "16:9", quality: "720p",
   progress: 100, sizeBytes: null, error: null, startedAt: null, createdAt: new Date(),
 });
+// Every movie query is scoped as (movie id, creator's project 1, optional statuses).
 function matches(row: Row, predicate: SQL) {
-  const { params } = dialect.sqlToQuery(predicate);
-  return row.id === params[0] && (params.length === 1 || params.slice(1).includes(row.status));
+  const [id, projectId, ...statuses] = dialect.sqlToQuery(predicate).params;
+  return row.id === id && row.projectId === projectId && (statuses.length === 0 || statuses.includes(row.status));
 }
 beforeEach(() => {
+  mock.method(projectResolver, "activeProjectFor", async () => ({ id: 1 }) as never);
   rows = [job(1, "ready")];
   events = [];
   storageError = undefined;
@@ -45,7 +48,7 @@ beforeEach(() => {
         if (selection?.knownSizeBytes) {
           assert.ok(predicate);
           const filter = dialect.sqlToQuery(predicate);
-          assert.deepEqual(filter.params, ["ready"]);
+          assert.deepEqual(filter.params, [1, "ready"]);
           assert.match(filter.sql, /"object_path" is not null/);
           assert.match(dialect.sqlToQuery(selection.knownSizeBytes).sql, /coalesce\(sum\(.+\) filter \(where .+ between 0 and 9007199254740991\), 0\)/);
           assert.match(dialect.sqlToQuery(selection.savedMovieCount).sql, /count\(\*\)/);
@@ -59,8 +62,9 @@ beforeEach(() => {
           }]);
         }
         const query = predicate ? dialect.sqlToQuery(predicate) : undefined;
-        if (!query || query.sql.includes(" < ")) {
-          const page = rows.filter(row => !query || row.id < Number(query.params[0])).sort((a, b) => b.id - a.id);
+        if (!query || !/"studio_exports"\."id" = /.test(query.sql)) {
+          const before = query?.sql.includes(" < ") ? Number(query.params.at(-1)) : Infinity;
+          const page = rows.filter(row => row.projectId === 1 && row.id < before).sort((a, b) => b.id - a.id);
           return { orderBy: () => ({ limit: async (limit: number) => page.slice(0, limit) }) };
         }
         return Promise.resolve(rows.filter(row => matches(row, predicate!)));

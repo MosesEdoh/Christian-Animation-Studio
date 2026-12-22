@@ -1,4 +1,5 @@
 import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import {
   RequestUploadUrlBody,
   RequestUploadUrlResponse,
@@ -10,7 +11,13 @@ import { streamPrivateMedia } from '../lib/privateMedia';
 import {
   ObjectNotFoundError,
   ObjectStorageService,
+  objectStorageClient,
+  usingLocalObjectStorage,
 } from '../lib/objectStorage';
+import { verifyLocalUploadUrl } from '../lib/localObjectStorage';
+import { recordObjectOwner, userOwnsObject } from '../lib/projectAccess';
+
+const MAX_REFERENCE_BYTES = 10 * 1024 * 1024;
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -50,9 +57,13 @@ router.post(
     try {
       const { name, size, contentType } = parsed.data;
 
-      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      // Local uploads go back through the page's own origin (the dev proxy).
+      const baseUrl = req.get('origin') || `${req.protocol}://${req.get('host')}`;
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL(baseUrl);
       const objectPath =
         objectStorageService.normalizeObjectEntityPath(uploadURL);
+      // The file belongs to the creator who asked for the upload link.
+      await recordObjectOwner(objectPath, req.dbUser!.id);
 
       res.json(
         RequestUploadUrlResponse.parse({
@@ -67,6 +78,45 @@ router.post(
     }
   },
 );
+
+/**
+ * PUT /storage/local-uploads/uploads/:id  (PC only)
+ *
+ * Stand-in for App Storage presigned upload URLs when files are kept on local
+ * disk. The short-lived HMAC signature in the URL is the only credential,
+ * exactly like a presigned URL, so this route sits outside the studio gate.
+ */
+router.put('/storage/local-uploads/uploads/:id', async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const entity = `uploads/${id}`;
+  if (!usingLocalObjectStorage || !/^[0-9a-f-]{36}$/.test(id)
+    || !verifyLocalUploadUrl(entity, req.query.expires, req.query.sig)) {
+    res.status(403).json({ error: 'Upload link is invalid or has expired' });
+    return;
+  }
+  const contentType = req.get('content-type') || '';
+  const declared = Number(req.get('content-length') || 0);
+  if (!contentType.startsWith('image/') || declared > MAX_REFERENCE_BYTES) {
+    res.status(400).json({ error: 'Reference images must be 10 MB or smaller' });
+    return;
+  }
+  const directory = objectStorageService.getPrivateObjectDir().replace(/^\/|\/$/g, '');
+  const [bucket, ...prefix] = directory.split('/');
+  const file = objectStorageClient.bucket(bucket!).file([...prefix, entity].join('/'));
+  let received = 0;
+  req.on('data', (chunk: Buffer) => {
+    received += chunk.length;
+    if (received > MAX_REFERENCE_BYTES) req.destroy(new Error('Upload too large'));
+  });
+  try {
+    await pipeline(req, file.createWriteStream({ metadata: { contentType, cacheControl: 'private, no-store' } }));
+    res.status(200).end();
+  } catch (error) {
+    await file.delete({ ignoreNotFound: true }).catch(() => undefined);
+    req.log.warn({ err: error }, 'Local upload failed');
+    if (!res.headersSent) res.status(400).json({ error: 'Upload failed' });
+  }
+});
 
 /**
  * GET /storage/public-objects/*
@@ -123,6 +173,11 @@ router.get('/storage/objects/*path', async (req: Request, res: Response) => {
     const raw = req.params.path;
     const wildcardPath = Array.isArray(raw) ? raw.join('/') : raw;
     const objectPath = `/objects/${wildcardPath}`;
+    // Only the creator who owns a file may read it (404, not 403: no hints).
+    if (!await userOwnsObject(objectPath, req.dbUser!.id)) {
+      res.status(404).json({ error: 'Object not found' });
+      return;
+    }
     const objectFile =
       await objectStorageService.getObjectEntityFile(objectPath);
 

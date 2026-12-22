@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getGetStudioExportStorageQueryKey, useGetStudioExportStorage, getPreflightStudioExportQueryKey, preflightStudioExport, usePreflightStudioExport, useCancelStudioExport, useCreateStudioExport, useDeleteStudioExport, getListStudioExportsQueryKey, type Episode, type StudioExport } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Film } from 'lucide-react';
 import { updateMovieExportCaches, useMovieExportHistory } from '../hooks/useMovieExportHistory';
 import { movieSizeLabel } from '../lib/movieSize';
 import { trackEvent } from '../lib/analytics';
@@ -200,27 +201,32 @@ function AccountMovieExports({ episodes, accountId, projectId }: MovieExportsPro
       }
     }
   }
-  return <section className="panel" style={{ marginTop: 24, padding: 24 }} data-testid="movie-exports">
-    <span className="eyebrow">WATCHABLE EXPORTS</span>
-    <h2>Storyboard movies</h2>
-    <p className="row-caption">Complete saved scripts and storyboard references, assembled into a silent MP4 with readable dialogue cards. These are review animatics—not finished character animation or narrated episodes.</p>
+  return <section className="panel pad movie-exports" data-testid="movie-exports">
+    <div className="section-heading">
+      <div>
+        <p className="eyebrow">Watchable exports</p>
+        <h2>Storyboard movies</h2>
+      </div>
+      <Film size={17} color="var(--coral)" aria-hidden="true" />
+    </div>
+    <p className="movie-intro">Complete saved scripts and storyboard references, assembled into a silent MP4 with readable dialogue cards. These are review animatics—not finished character animation or narrated episodes.</p>
     <div className="form-grid" style={{ marginTop: 16 }}>
       <div className="field"><label htmlFor="movie-episode">Episode or series</label><select id="movie-episode" value={episodeId} onChange={event => selectEpisode(event.target.value)}><option value="series">Entire series · one MP4</option>{episodes.map(episode => <option key={episode.id} value={episode.id}>Episode {episode.number}: {episode.title}</option>)}</select></div>
       <div className="field"><label htmlFor="movie-ratio">Orientation</label><select id="movie-ratio" value={aspectRatio} onChange={event => setAspectRatio(event.target.value as '16:9' | '9:16')}><option>16:9</option><option>9:16</option></select></div>
       <div className="field"><label htmlFor="movie-quality">Resolution</label><select id="movie-quality" value={quality} onChange={event => setQuality(event.target.value as '720p' | '1080p')}><option>720p</option><option>1080p</option></select></div>
     </div>
-    <div aria-live="polite" style={{ marginTop: 12 }} data-testid="movie-preflight">
+    <div aria-live="polite" className="movie-preflight" data-testid="movie-preflight">
       {estimate.isPending && <p>Checking saved scripts against movie limits…</p>}
       {estimate.isError && <p role="alert">Could not check movie limits. <button onClick={() => estimate.refetch()}>Check again</button></p>}
       {estimate.data && <p>{estimate.data.message}{estimate.data.canQueue && <> Estimated {estimate.data.cards?.toLocaleString()} / {estimate.data.cardLimit.toLocaleString()} cards · {Math.ceil((estimate.data.playbackSeconds ?? 0) / 60)} minutes / {estimate.data.playbackLimitSeconds / 3600} hours.</>}</p>}
-      <p className="row-caption">Limits apply to each MP4, in either resolution. All four formats checks both orientations before queueing. Movies are never automatically split or shortened. This estimate uses saved scripts only; scripts and references can change, so rendering still checks card, playback, image, storage, and processing limits. A passing estimate does not guarantee a finished export.</p>
+      <p className="movie-fineprint">Limits apply to each MP4, in either resolution. All four formats checks both orientations before queueing. Movies are never automatically split or shortened. This estimate uses saved scripts only; scripts and references can change, so rendering still checks card, playback, image, storage, and processing limits. A passing estimate does not guarantee a finished export.</p>
     </div>
-    <div className="video-actions" style={{ marginTop: 12 }}>
+    <div className="video-actions movie-actions">
       <button className="btn btn-primary" data-testid="create-movie" onClick={() => queue(false)} disabled={queueing || estimate.isPending || estimate.isError || !estimate.data?.canQueue}>Build storyboard MP4</button>
       <button className="btn btn-quiet" onClick={() => queue(true)} disabled={queueing || Boolean(batch?.remaining.length) || estimate.isPending || estimate.isError || !estimate.data?.canQueue}>Build all four formats</button>
     </div>
     {error && <p role="alert">{error}</p>}
-    {batch && <div aria-live="polite" data-testid="movie-batch-summary" style={{ marginTop: 12 }}>
+    {batch && <div aria-live="polite" className="movie-card" data-testid="movie-batch-summary">
       <p>Four-format batch · {batch.label}</p>
       <p data-testid="movie-batch-queued">Queued successfully: {batch.queued.length ? batch.queued.map(formatLabel).join(', ') : 'None'}.</p>
       <p data-testid="movie-batch-missing">Not queued: {batch.remaining.length ? batch.remaining.map(formatLabel).join(', ') : 'None — all four formats are queued'}.</p>
@@ -234,30 +240,30 @@ function AccountMovieExports({ episodes, accountId, projectId }: MovieExportsPro
         catch (cause) { setError((cause as Error).message); }
       }}>Dismiss batch summary</button>
     </div>}
-    <div aria-live="polite" data-testid="movie-storage-summary" style={{ marginTop: 16 }}>
+    <div aria-live="polite" className="movie-card movie-storage" data-testid="movie-storage-summary">
       <h3>Saved movie storage</h3>
-      <p className="row-caption">Across all history pages · saved storyboard MP4s only, not temporary renders or other media.</p>
+      <p className="movie-fineprint">Across all history pages · saved storyboard MP4s only, not temporary renders or other media.</p>
       {storage.isPending && <p>Loading saved movie storage…</p>}
       {storage.isError ? <p role="alert">Could not refresh saved movie storage. Totals are unavailable. <button onClick={() => storage.refetch()}>Retry storage summary</button></p>
         : storage.data && <>
           <p title={`${storage.data.knownSizeBytes.toLocaleString()} recorded bytes`}>
             {storage.data.unknownSizeCount > 0 ? 'Known-size subtotal' : 'Total saved movie storage'}: {movieSizeLabel(storage.data.knownSizeBytes)} · {storage.data.savedMovieCount.toLocaleString()} saved {storage.data.savedMovieCount === 1 ? 'movie' : 'movies'}.
           </p>
-          <p>{storage.data.unknownSizeCount > 0
+          <p className={storage.data.unknownSizeCount > 0 ? undefined : "movie-fineprint"}>{storage.data.unknownSizeCount > 0
             ? `${storage.data.unknownSizeCount.toLocaleString()} saved ${storage.data.unknownSizeCount === 1 ? 'movie has an unknown size' : 'movies have unknown sizes'} and ${storage.data.unknownSizeCount === 1 ? 'is' : 'are'} not included in the subtotal. Total storage is incomplete.`
             : 'All saved movie sizes are known.'}</p>
         </>}
     </div>
     {jobs.isPending && <p role="status">Loading movie exports…</p>}
     {jobs.isError && !jobs.isFetchNextPageError && <p role="alert">Could not load movie exports. <button onClick={() => jobs.refetch()}>Retry</button></p>}
-    {selected?.url && <div style={{ marginTop: 20 }}>
+    {selected?.url && <div className="movie-card movie-preview">
       <label htmlFor="movie-preview-select">Saved movie preview</label>
       <select id="movie-preview-select" value={selected.id} onChange={event => setSelectedId(Number(event.target.value))}>{ready.map(job => <option key={job.id} value={job.id}>#{job.id} · {job.episodeId ? `Episode ${episodes.find(episode => episode.id === job.episodeId)?.number ?? job.episodeId}` : 'Entire series'} · {job.aspectRatio} · {job.quality}</option>)}</select>
       <video key={selected.id} controls playsInline preload="metadata" src={selected.url} style={{ width: '100%', maxHeight: 560, marginTop: 12 }} data-testid="movie-preview" />
       <a className="btn btn-primary" href={selected.url} download={`storyboard-${selected.id}-${selected.quality}.mp4`} data-testid="download-movie">Download MP4</a>
     </div>}
-    <div style={{ marginTop: 16 }} aria-live="polite">
-      {jobs.jobs.map(job => <p key={job.id} data-testid={`movie-job-${job.id}`}>
+    <div className="movie-jobs" aria-live="polite">
+      {jobs.jobs.map(job => <p key={job.id} className="movie-job" data-testid={`movie-job-${job.id}`}>
         #{job.id} · {job.episodeId ? `Episode ${episodes.find(episode => episode.id === job.episodeId)?.number ?? job.episodeId}` : 'Entire series'} · {job.aspectRatio} · {job.quality} — {job.status}{job.status === 'rendering' ? ` ${job.progress}%` : ''}
         {job.status === 'ready' && <> · <span data-testid={`movie-size-${job.id}`} title={job.sizeBytes == null ? 'This older export has no recorded file size.' : `${job.sizeBytes.toLocaleString()} bytes`}>{movieSizeLabel(job.sizeBytes)}</span></>}
         {(job.status === 'queued' || job.status === 'rendering') && <> · <button disabled={cancellingId !== null} data-testid={`cancel-movie-${job.id}`} onClick={() => cancelJob(job.id)}>{cancellingId === job.id ? 'Cancelling…' : 'Cancel movie'}</button></>}

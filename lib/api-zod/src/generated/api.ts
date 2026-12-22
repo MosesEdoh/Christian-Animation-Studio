@@ -494,6 +494,68 @@ export const UpdateStudioProjectResponse = zod.object({
 
 
 /**
+ * @summary List the signed-in creator's projects
+ */
+export const ListStudioProjectsResponseItem = zod.object({
+  "id": zod.int(),
+  "title": zod.string(),
+  "logline": zod.string(),
+  "audience": zod.string(),
+  "seasonLabel": zod.string(),
+  "activeEpisodeId": zod.int()
+})
+export const ListStudioProjectsResponse = zod.array(ListStudioProjectsResponseItem)
+
+
+/**
+ * @summary Create a project and switch to it
+ */
+export const createStudioProjectBodyTitleMax = 120;
+
+export const createStudioProjectBodyLoglineMax = 600;
+
+export const createStudioProjectBodyAudienceMax = 120;
+
+export const createStudioProjectBodySeasonLabelMax = 120;
+
+
+
+export const CreateStudioProjectBody = zod.object({
+  "title": zod.string().min(1).max(createStudioProjectBodyTitleMax),
+  "logline": zod.string().max(createStudioProjectBodyLoglineMax).optional(),
+  "audience": zod.string().max(createStudioProjectBodyAudienceMax).optional(),
+  "seasonLabel": zod.string().max(createStudioProjectBodySeasonLabelMax).optional(),
+  "template": zod.enum(['starter', 'blank']).optional().describe('starter copies the sample "The Lightbearer" season; blank starts with one empty episode')
+})
+
+export const CreateStudioProjectResponse = zod.object({
+  "id": zod.int(),
+  "title": zod.string(),
+  "logline": zod.string(),
+  "audience": zod.string(),
+  "seasonLabel": zod.string(),
+  "activeEpisodeId": zod.int()
+})
+
+
+/**
+ * @summary Switch the studio to one of the creator's projects
+ */
+export const ActivateStudioProjectParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const ActivateStudioProjectResponse = zod.object({
+  "id": zod.int(),
+  "title": zod.string(),
+  "logline": zod.string(),
+  "audience": zod.string(),
+  "seasonLabel": zod.string(),
+  "activeEpisodeId": zod.int()
+})
+
+
+/**
  * @summary Create a character bible entry
  */
 export const CreateStudioCharacterBody = zod.object({

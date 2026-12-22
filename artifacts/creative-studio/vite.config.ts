@@ -27,6 +27,21 @@ if (!basePath) {
   );
 }
 
+// Local preview login (PC development only, never in `vite build` or on Replit):
+// swap Clerk for a fixed local creator. See src/dev/localClerk.tsx.
+const useLocalPreviewLogin =
+  process.env.LOCAL_DEV_AUTH === '1' &&
+  process.env.REPL_ID === undefined &&
+  !process.argv.includes('build');
+const localClerk = path.resolve(import.meta.dirname, 'src/dev/localClerk.tsx');
+const localPreviewLoginAliases = useLocalPreviewLogin
+  ? [
+      { find: /^@clerk\/react\/internal$/, replacement: localClerk },
+      { find: /^@clerk\/react$/, replacement: localClerk },
+      { find: /^@clerk\/themes$/, replacement: localClerk },
+    ]
+  : [];
+
 export default defineConfig({
   base: basePath,
   plugins: [
@@ -48,15 +63,14 @@ export default defineConfig({
       : []),
   ],
   resolve: {
-    alias: {
-      '@': path.resolve(import.meta.dirname, 'src'),
-      '@assets': path.resolve(
-        import.meta.dirname,
-        '..',
-        '..',
-        'attached_assets',
-      ),
-    },
+    alias: [
+      ...localPreviewLoginAliases,
+      { find: '@', replacement: path.resolve(import.meta.dirname, 'src') },
+      {
+        find: '@assets',
+        replacement: path.resolve(import.meta.dirname, '..', '..', 'attached_assets'),
+      },
+    ],
     dedupe: ['react', 'react-dom'],
   },
   root: path.resolve(import.meta.dirname),
@@ -72,6 +86,10 @@ export default defineConfig({
     fs: {
       strict: true,
     },
+    // Local (non-Replit) dev: forward /api to the API server.
+    ...(process.env.LOCAL_API_URL
+      ? { proxy: { '/api': { target: process.env.LOCAL_API_URL, changeOrigin: true } } }
+      : {}),
   },
   preview: {
     port,

@@ -44,6 +44,7 @@ import type {
   ListStudioExportsParams,
   PreflightStudioExportParams,
   Project,
+  ProjectCreate,
   ProjectUpdate,
   Scene,
   SceneInput,
@@ -1696,6 +1697,245 @@ export const useUpdateStudioProject = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUpdateStudioProjectMutationOptions(options));
+    }
+
+export const getListStudioProjectsUrl = () => {
+
+
+
+
+  return `/api/studio/projects`
+}
+
+/**
+ * @summary List the signed-in creator's projects
+ */
+export const listStudioProjects = async ( options?: Parameters<typeof customFetch>[1]): Promise<Project[]> => {
+
+  return customFetch<Project[]>(getListStudioProjectsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListStudioProjectsQueryKey = () => {
+    return [
+    `/api/studio/projects`
+    ] as const;
+    }
+
+
+export const getListStudioProjectsQueryOptions = <TData = Awaited<ReturnType<typeof listStudioProjects>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listStudioProjects>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStudioProjectsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStudioProjects>>> = ({ signal }) => listStudioProjects({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStudioProjects>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListStudioProjectsQueryResult = NonNullable<Awaited<ReturnType<typeof listStudioProjects>>>
+export type ListStudioProjectsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List the signed-in creator's projects
+ */
+
+export function useListStudioProjects<TData = Awaited<ReturnType<typeof listStudioProjects>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listStudioProjects>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListStudioProjectsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateStudioProjectUrl = () => {
+
+
+
+
+  return `/api/studio/projects`
+}
+
+/**
+ * @summary Create a project and switch to it
+ */
+export const createStudioProject = async (projectCreate: ProjectCreate, options?: Parameters<typeof customFetch>[1]): Promise<Project> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Project>(getCreateStudioProjectUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateStudioProjectMutationKey = () => ['createStudioProject'] as const;
+
+export const getCreateStudioProjectMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStudioProject>>, TError,CreateStudioProjectMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createStudioProject>>, TError,CreateStudioProjectMutationVariables, TContext> => {
+
+const mutationKey = getCreateStudioProjectMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createStudioProject>>, CreateStudioProjectMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createStudioProject(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateStudioProjectMutationResult = NonNullable<Awaited<ReturnType<typeof createStudioProject>>>
+    export type CreateStudioProjectMutationBody = BodyType<ProjectCreate>
+    export type CreateStudioProjectMutationError = ErrorType<ErrorEnvelope>
+    export type CreateStudioProjectMutationVariables = {data: BodyType<ProjectCreate>}
+
+    /**
+ * @summary Create a project and switch to it
+ */
+export const useCreateStudioProject = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStudioProject>>, TError,CreateStudioProjectMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createStudioProject>>,
+        TError,
+        CreateStudioProjectMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateStudioProjectMutationOptions(options));
+    }
+
+export const getActivateStudioProjectUrl = (id: number,) => {
+
+
+
+
+  return `/api/studio/projects/${id}/activate`
+}
+
+/**
+ * @summary Switch the studio to one of the creator's projects
+ */
+export const activateStudioProject = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Project> => {
+
+  return customFetch<Project>(getActivateStudioProjectUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getActivateStudioProjectMutationKey = () => ['activateStudioProject'] as const;
+
+export const getActivateStudioProjectMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof activateStudioProject>>, TError,ActivateStudioProjectMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof activateStudioProject>>, TError,ActivateStudioProjectMutationVariables, TContext> => {
+
+const mutationKey = getActivateStudioProjectMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof activateStudioProject>>, ActivateStudioProjectMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  activateStudioProject(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ActivateStudioProjectMutationResult = NonNullable<Awaited<ReturnType<typeof activateStudioProject>>>
+
+    export type ActivateStudioProjectMutationError = ErrorType<ErrorEnvelope>
+    export type ActivateStudioProjectMutationVariables = {id: number}
+
+    /**
+ * @summary Switch the studio to one of the creator's projects
+ */
+export const useActivateStudioProject = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof activateStudioProject>>, TError,ActivateStudioProjectMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof activateStudioProject>>,
+        TError,
+        ActivateStudioProjectMutationVariables,
+        TContext
+      > => {
+      return useMutation(getActivateStudioProjectMutationOptions(options));
     }
 
 export const getCreateStudioCharacterUrl = () => {

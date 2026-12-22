@@ -44,6 +44,8 @@ export * from './listStudioExportsParams';
 export * from './preflightStudioExportAspectRatio';
 export * from './preflightStudioExportParams';
 export * from './project';
+export * from './projectCreate';
+export * from './projectCreateTemplate';
 export * from './projectUpdate';
 export * from './scene';
 export * from './sceneInput';

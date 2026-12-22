@@ -27,7 +27,8 @@ beforeEach(async () => {
   await query("BEGIN");
   await query(`
     CREATE TEMP TABLE studio_episodes (
-      id integer PRIMARY KEY, number integer NOT NULL, summary text NOT NULL
+      id integer PRIMARY KEY, number integer NOT NULL, summary text NOT NULL,
+      project_id integer NOT NULL DEFAULT 1
     ) ON COMMIT DROP;
     CREATE TEMP TABLE studio_scenes (
       id integer PRIMARY KEY, episode_id integer NOT NULL, number integer NOT NULL,
@@ -143,7 +144,7 @@ test("real CASE caps retain uneven scripts, fallback text, and unordered ID mapp
   reverseScripts = true;
   for (const aspect of ["16:9", "9:16"] as const) {
     reads = [];
-    const result = await estimateMovie(7, aspect);
+    const result = await estimateMovie(1, 7, aspect);
     let cards = 2 + 98;
     let playback = 13;
     for (const row of fixtures) {
@@ -169,7 +170,7 @@ test("real CASE caps retain uneven scripts, fallback text, and unordered ID mapp
 test("PostgreSQL length metadata is capped and oversized text is never fetched", async () => {
   await query(`UPDATE studio_episodes SET summary = repeat('s', 2000000)`);
   await scene(1, "x".repeat(textBudget * 2));
-  const result = await estimateMovie(7, "16:9");
+  const result = await estimateMovie(1, 7, "16:9");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /Movie script text is too large/);
   assert.equal((reads[0].rows[0][1] as string).length, 850);
@@ -180,7 +181,7 @@ test("PostgreSQL length metadata is capped and oversized text is never fetched",
   // the estimate without transferring the oversized saved content.
   await query("UPDATE studio_episodes SET summary = 'Short summary.'");
   reads = [];
-  assert.match((await estimateMovie(7, "16:9"))!.message, /saved script text exceeds/);
+  assert.match((await estimateMovie(1, 7, "16:9"))!.message, /saved script text exceeds/);
   assert.deepEqual(metadataRead().rows, [[1, 7, "1", textBudget + 1]]);
   assert.equal(scriptReads().length, 0);
   assertBounds();
@@ -189,7 +190,7 @@ test("PostgreSQL length metadata is capped and oversized text is never fetched",
 test("aggregate overflow across 101 scenes blocks before any script text read", async () => {
   await query(`INSERT INTO studio_scenes SELECT n, 7, n, '1', repeat('x', $1), ''
     FROM generate_series(1, 101) AS n`, [Math.ceil(textBudget / 101)]);
-  const result = await estimateMovie(7, "9:16");
+  const result = await estimateMovie(1, 7, "9:16");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /saved script text exceeds/);
   assert.equal(reads.length, 2);
@@ -203,7 +204,7 @@ test("the exact aggregate text allowance is shared across two real batches", asy
   await query(`INSERT INTO studio_scenes SELECT n, 7, n, '1',
     repeat(' ', CASE WHEN n = 101 THEN $1::integer - 100 * 17000 ELSE 17000 END), ''
     FROM generate_series(1, 101) AS n`, [textBudget]);
-  const result = await estimateMovie(7, "16:9");
+  const result = await estimateMovie(1, 7, "16:9");
   assert.equal(result?.canQueue, true);
   assert.equal(result?.cards, 103);
   assert.equal(scriptReads().length, 2);
@@ -217,7 +218,7 @@ test("growth between metadata and text reads is capped per ID and rejected", asy
   beforeScripts = async () => {
     await query("UPDATE studio_scenes SET content = repeat('z', $1) WHERE id = 1", [textBudget * 2]);
   };
-  const result = await estimateMovie(7, "16:9");
+  const result = await estimateMovie(1, 7, "16:9");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /script changed.*Check again/);
   assert.deepEqual(scriptReads()[0].rows.find(row => row[0] === 1), [1, textBudget + 1, "zzzzz"]);
@@ -230,7 +231,7 @@ test("a row deleted before the second batch rejects rather than silently omittin
   beforeScripts = async batch => {
     if (batch === 2) await query("DELETE FROM studio_scenes WHERE id = $1", [101]);
   };
-  const result = await estimateMovie(7, "16:9");
+  const result = await estimateMovie(1, 7, "16:9");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /script changed.*Check again/);
   assert.equal(scriptReads().length, 2, "never fetch the third batch after a missing row");
@@ -248,7 +249,7 @@ test("PostgreSQL code-point lengths do not bypass the stricter aggregate JS allo
   // the emoji as two units and must reject that extra unit in the second batch.
   await query("UPDATE studio_scenes SET content = content || repeat(' ', $1) WHERE id = 101",
     [textBudget - (101 * perScene - 1)]);
-  const result = await estimateMovie(7, "9:16");
+  const result = await estimateMovie(1, 7, "9:16");
   assert.equal(result?.canQueue, false);
   assert.match(result!.message, /saved script text exceeds/);
   assert.equal(scriptReads().length, 2);
@@ -257,8 +258,8 @@ test("PostgreSQL code-point lengths do not bypass the stricter aggregate JS allo
 });
 
 test("missing episodes and episodes without scenes stay distinct", async () => {
-  assert.equal(await estimateMovie(999, "16:9"), null);
-  assert.match((await estimateMovie(7, "16:9"))!.message, /complete each selected episode/);
+  assert.equal(await estimateMovie(1, 999, "16:9"), null);
+  assert.match((await estimateMovie(1, 7, "16:9"))!.message, /complete each selected episode/);
   assert.equal(scriptReads().length, 0);
   assertBounds();
 });
@@ -266,7 +267,7 @@ test("missing episodes and episodes without scenes stay distinct", async () => {
 test("real metadata queries keep episode and scene row limits", async () => {
   await query("DELETE FROM studio_episodes");
   await query(`INSERT INTO studio_episodes SELECT n, n, '' FROM generate_series(1, 2500) AS n`);
-  assert.match((await estimateMovie(undefined, "16:9"))!.message, /2000 storyboard card limit/);
+  assert.match((await estimateMovie(1, undefined, "16:9"))!.message, /2000 storyboard card limit/);
   assert.equal(reads.length, 1);
   assert.equal(reads[0].rows.length, 2001);
   assertBounds();
@@ -274,7 +275,7 @@ test("real metadata queries keep episode and scene row limits", async () => {
   await query("INSERT INTO studio_episodes VALUES (7, 1, '')");
   await shortScenes(2500);
   reads = [];
-  assert.match((await estimateMovie(7, "16:9"))!.message, /2000 storyboard card limit/);
+  assert.match((await estimateMovie(1, 7, "16:9"))!.message, /2000 storyboard card limit/);
   assert.equal(metadataRead().rows.length, 2001);
   assert.equal(scriptReads().length, 0);
   assertBounds();
@@ -286,7 +287,7 @@ test("1990 real scenes fit at the card limit using only twenty bounded script re
   await shortScenes(1990);
   await query("UPDATE studio_scenes SET episode_id = (id % 9) + 1");
   const started = performance.now();
-  const result = await estimateMovie(undefined, "16:9");
+  const result = await estimateMovie(1, undefined, "16:9");
   assert.equal(result?.canQueue, true);
   assert.equal(result?.cards, 2000);
   assert.equal(result?.playbackSeconds, 9 * 6 + 7 + 1990 * 5);
@@ -309,7 +310,7 @@ test("real delayed database reads share one five-second overall deadline", { tim
     await query("SELECT pg_sleep($1)", [batch === 1 ? 2 : 4]);
   };
   const started = performance.now();
-  await assert.rejects(estimateMovie(7, "16:9"), { name: "TimeoutError" });
+  await assert.rejects(estimateMovie(1, 7, "16:9"), { name: "TimeoutError" });
   const elapsed = performance.now() - started;
   assert.ok(elapsed >= 4500 && elapsed < 5800, `overall deadline elapsed ${elapsed}ms`);
   assert.equal(timeouts.mock.callCount(), 1);

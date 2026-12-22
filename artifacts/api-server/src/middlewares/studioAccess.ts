@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 import { clerkClient, getAuth } from "@clerk/express";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, studioTrustedDevicesTable } from "@workspace/db";
 import { hashTrustedDeviceToken, readTrustedDeviceToken } from "../lib/trustedDevice";
 import { requireAuth } from "./requireAuth";
@@ -56,7 +56,11 @@ export const requireStudioAccess: RequestHandler = async (req, res, next) => {
     const [device] = await db
       .select({ id: studioTrustedDevicesTable.id })
       .from(studioTrustedDevicesTable)
-      .where(eq(studioTrustedDevicesTable.tokenHash, hashTrustedDeviceToken(token)))
+      .where(and(
+        eq(studioTrustedDevicesTable.tokenHash, hashTrustedDeviceToken(token)),
+        // A browser trusted by one creator does not open another creator's studio.
+        eq(studioTrustedDevicesTable.createdByUserId, String(claims?.userId ?? "")),
+      ))
       .limit(1);
     if (!device) {
       res.status(403).json({ error: "Trust this device before opening the studio." });

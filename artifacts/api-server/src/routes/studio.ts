@@ -1,7 +1,7 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
-import { asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 import {
   CheckSceneContentBody,
   CheckSceneContentResponse,
@@ -78,8 +78,41 @@ import {
   readTrustedDeviceToken,
   setTrustedDeviceCookie,
 } from "../lib/trustedDevice";
+import {
+  activeProjectFor,
+  activateProjectFor,
+  createProjectFor,
+  listProjectsFor,
+  ownedCharacter,
+  ownedEpisode,
+  ownedScene,
+  ownedShot,
+  ProjectLimitError,
+  recordObjectOwner,
+  userOwnsObject,
+} from "../lib/projectAccess";
+import {
+  ActivateStudioProjectParams,
+  ActivateStudioProjectResponse,
+  CreateStudioProjectBody,
+  CreateStudioProjectResponse,
+  ListStudioProjectsResponse,
+} from "@workspace/api-zod";
+import type { StudioProject } from "@workspace/db";
 
 const router: IRouter = Router();
+
+/**
+ * Every studio route works inside the signed-in creator's active project.
+ * Returns null (after answering 401) when there is no signed-in creator.
+ */
+async function projectForRequest(req: Request, res: Response): Promise<StudioProject | null> {
+  if (!req.dbUser) {
+    res.status(401).json({ error: "Sign in to open your studio." });
+    return null;
+  }
+  return activeProjectFor(req.dbUser);
+}
 
 router.get("/studio/trusted-device/status", async (req, res): Promise<void> => {
   const token = readTrustedDeviceToken(req);
@@ -87,7 +120,10 @@ router.get("/studio/trusted-device/status", async (req, res): Promise<void> => {
     ? await db
         .select({ label: studioTrustedDevicesTable.label })
         .from(studioTrustedDevicesTable)
-        .where(eq(studioTrustedDevicesTable.tokenHash, hashTrustedDeviceToken(token)))
+        .where(and(
+          eq(studioTrustedDevicesTable.tokenHash, hashTrustedDeviceToken(token)),
+          eq(studioTrustedDevicesTable.createdByUserId, req.dbUser?.id ?? ""),
+        ))
         .limit(1)
     : [];
   res.json(GetStudioTrustedDeviceStatusResponse.parse({
@@ -127,10 +163,13 @@ router.post("/studio/trusted-device/enroll", async (req, res): Promise<void> => 
 router.post("/studio/trusted-device/revoke", async (req, res): Promise<void> => {
   const token = readTrustedDeviceToken(req);
   let revoked = false;
-  if (token) {
+  if (token && req.dbUser) {
     const removed = await db
       .delete(studioTrustedDevicesTable)
-      .where(eq(studioTrustedDevicesTable.tokenHash, hashTrustedDeviceToken(token)))
+      .where(and(
+        eq(studioTrustedDevicesTable.tokenHash, hashTrustedDeviceToken(token)),
+        eq(studioTrustedDevicesTable.createdByUserId, req.dbUser.id),
+      ))
       .returning({ id: studioTrustedDevicesTable.id });
     revoked = removed.length > 0;
   }
@@ -201,191 +240,76 @@ function parseEpisodePackageDraft(value: unknown): EpisodePackageDraft | null {
   return { scenes };
 }
 
-async function ensureStudioSeed(): Promise<void> {
-  const [{ value: projectCount }] = await db
-    .select({ value: count() })
-    .from(studioProjectsTable);
-  if (Number(projectCount) > 0) return;
+router.get("/studio/projects", async (req, res): Promise<void> => {
+  if (!req.dbUser) { res.status(401).json({ error: "Sign in to open your studio." }); return; }
+  await activeProjectFor(req.dbUser);
+  res.json(ListStudioProjectsResponse.parse(await listProjectsFor(req.dbUser.id)));
+});
 
-  await db.transaction(async (tx) => {
-    const [project] = await tx
-      .insert(studioProjectsTable)
-      .values({
-        title: "The Lightbearer",
-        logline:
-          "When a quiet student discovers courage is stronger than fear, an ordinary school becomes the front line for a new kind of battle.",
-        audience: "Ages 5–17 · family adventure",
-        seasonLabel: "Season 01 · The First Light",
-        activeEpisodeId: 1,
-      })
-      .returning();
+router.post("/studio/projects", async (req, res): Promise<void> => {
+  if (!req.dbUser) { res.status(401).json({ error: "Sign in to open your studio." }); return; }
+  const parsed = CreateStudioProjectBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Give the project a title of up to 120 characters." });
+    return;
+  }
+  const { template, title, ...details } = parsed.data;
+  try {
+    const project = await createProjectFor(req.dbUser, { ...details, title: title.trim() }, template ?? "starter");
+    res.status(201).json(CreateStudioProjectResponse.parse(project));
+  } catch (error) {
+    if (error instanceof ProjectLimitError) { res.status(409).json({ error: error.message }); return; }
+    throw error;
+  }
+});
 
-    const episodes = await tx
-      .insert(studioEpisodesTable)
-      .values([
-        {
-          projectId: project.id,
-          number: 1,
-          title: "The First Light",
-          summary: "A hidden call. A brave yes.",
-          status: "storyboarding",
-          progress: 68,
-          duration: "11:30",
-        },
-        {
-          projectId: project.id,
-          number: 2,
-          title: "The Narrow Way",
-          summary: "The shortcut asks too much.",
-          status: "scripting",
-          progress: 32,
-          duration: "12:00",
-        },
-        {
-          projectId: project.id,
-          number: 3,
-          title: "Not Alone",
-          summary: "Courage becomes a chorus.",
-          status: "scripting",
-          progress: 18,
-          duration: "11:45",
-        },
-      ])
-      .returning();
-
-    await tx
-      .update(studioProjectsTable)
-      .set({ activeEpisodeId: episodes[0].id })
-      .where(eq(studioProjectsTable.id, project.id));
-
-    const scenes = await tx
-      .insert(studioScenesTable)
-      .values([
-        {
-          episodeId: episodes[0].id,
-          number: 1,
-          heading: "INT. SCHOOL HALLWAY — LATE AFTERNOON",
-          synopsis:
-            "Mara chooses to stop running when the frightened first-year student drops his books.",
-          content:
-            "MARA\n(quietly)\nYou do not have to carry all of that by yourself.\n\nA locker door shudders at the far end of the hall. The lights flicker. Mara looks up, then steps between the sound and the younger student.",
-          status: "review",
-          duration: "01:35",
-        },
-        {
-          episodeId: episodes[0].id,
-          number: 2,
-          heading: "EXT. OLD CHAPEL STEPS — BLUE HOUR",
-          synopsis:
-            "The team learns the light responds to trust, not volume.",
-          content:
-            "JONAH\nThe light is not a weapon.\n\nMARA\nThen why does it feel like one?\n\nJonah opens his hand. The glow steadies when they stand together.",
-          status: "draft",
-          duration: "02:10",
-        },
-      ])
-      .returning();
-
-    await tx.insert(studioCharactersTable).values([
-      {
-        projectId: project.id,
-        name: "Mara",
-        role: "Reluctant lightbearer",
-        personality: "Observant, funny when nervous, fiercely protective.",
-        arc: "From hiding her gifts to trusting the people who stand with her.",
-        faithLesson: "Courage grows when we choose truth over fear.",
-        visualNotes: "Copper curls, navy school jacket, warm gold light at the hands.",
-        referenceImageUrl: null,
-      },
-      {
-        projectId: project.id,
-        name: "Jonah",
-        role: "Steady friend",
-        personality: "Patient, inventive, and quietly brave.",
-        arc: "From fixing everything alone to learning to receive help.",
-        faithLesson: "Wisdom can be gentle and still move first.",
-        visualNotes: "Round glasses, teal hoodie, sketchbook with star maps.",
-        referenceImageUrl: null,
-      },
-      {
-        projectId: project.id,
-        name: "The Hush",
-        role: "Shadow force",
-        personality: "Imposing without cruelty; feeds on isolation.",
-        arc: "A pressure the team learns to name instead of fear.",
-        faithLesson: "What is hidden loses power when brought into the light.",
-        visualNotes: "Soft-edged ink silhouette, violet rim light, no graphic violence.",
-        referenceImageUrl: null,
-      },
-    ]);
-
-    await tx.insert(studioShotsTable).values([
-      {
-        sceneId: scenes[0].id,
-        number: 1,
-        description: "Mara notices the dropped books before the hallway does.",
-        shotType: "Medium close-up",
-        movement: "Slow push-in",
-        angle: "Eye level",
-        beat: "Attention becomes compassion.",
-        duration: "00:04",
-        referenceImageUrl: null,
-        status: "planned",
-      },
-      {
-        sceneId: scenes[0].id,
-        number: 2,
-        description: "A locker shudders in the distance as Mara steps forward.",
-        shotType: "Wide",
-        movement: "Dolly back",
-        angle: "Low angle",
-        beat: "A small choice feels enormous.",
-        duration: "00:05",
-        referenceImageUrl: null,
-        status: "planned",
-      },
-      {
-        sceneId: scenes[0].id,
-        number: 3,
-        description: "Warm light gathers around Mara's hand, soft not sharp.",
-        shotType: "Insert",
-        movement: "Orbit",
-        angle: "Three-quarter",
-        beat: "Power answers to purpose.",
-        duration: "00:04",
-        referenceImageUrl: null,
-        status: "queued",
-      },
-    ]);
-  });
-}
+router.post("/studio/projects/:id/activate", async (req, res): Promise<void> => {
+  if (!req.dbUser) { res.status(401).json({ error: "Sign in to open your studio." }); return; }
+  const params = ActivateStudioProjectParams.safeParse(req.params);
+  if (!params.success) { res.status(400).json({ error: "Invalid project ID" }); return; }
+  const project = await activateProjectFor(req.dbUser, params.data.id);
+  if (!project) { res.status(404).json({ error: "Project not found" }); return; }
+  res.json(ActivateStudioProjectResponse.parse(project));
+});
 
 router.get("/studio/bootstrap", async (req, res): Promise<void> => {
-  await ensureStudioSeed();
-  const [project] = await db.select().from(studioProjectsTable).limit(1);
+  const project = await projectForRequest(req, res);
+  if (!project) return;
   const episodes = await db
     .select()
     .from(studioEpisodesTable)
+    .where(eq(studioEpisodesTable.projectId, project.id))
     .orderBy(asc(studioEpisodesTable.number));
-  const scenes = await db
-    .select()
+  const scenes = (await db
+    .select({ scene: studioScenesTable })
     .from(studioScenesTable)
-    .orderBy(asc(studioScenesTable.episodeId), asc(studioScenesTable.number));
+    .innerJoin(studioEpisodesTable, eq(studioScenesTable.episodeId, studioEpisodesTable.id))
+    .where(eq(studioEpisodesTable.projectId, project.id))
+    .orderBy(asc(studioScenesTable.episodeId), asc(studioScenesTable.number))).map(row => row.scene);
   const characters = await db
     .select()
     .from(studioCharactersTable)
+    .where(eq(studioCharactersTable.projectId, project.id))
     .orderBy(asc(studioCharactersTable.id));
-  const shots = await db
-    .select()
+  const shots = (await db
+    .select({ shot: studioShotsTable })
     .from(studioShotsTable)
-    .orderBy(asc(studioShotsTable.sceneId), asc(studioShotsTable.number));
-  const clips = await db
-    .select()
+    .innerJoin(studioScenesTable, eq(studioShotsTable.sceneId, studioScenesTable.id))
+    .innerJoin(studioEpisodesTable, eq(studioScenesTable.episodeId, studioEpisodesTable.id))
+    .where(eq(studioEpisodesTable.projectId, project.id))
+    .orderBy(asc(studioShotsTable.sceneId), asc(studioShotsTable.number))).map(row => row.shot);
+  const clips = (await db
+    .select({ clip: studioClipsTable })
     .from(studioClipsTable)
-    .orderBy(asc(studioClipsTable.createdAt));
+    .innerJoin(studioShotsTable, eq(studioClipsTable.shotId, studioShotsTable.id))
+    .innerJoin(studioScenesTable, eq(studioShotsTable.sceneId, studioScenesTable.id))
+    .innerJoin(studioEpisodesTable, eq(studioScenesTable.episodeId, studioEpisodesTable.id))
+    .where(eq(studioEpisodesTable.projectId, project.id))
+    .orderBy(asc(studioClipsTable.createdAt))).map(row => row.clip);
   const assets = await db
     .select()
     .from(studioAssetsTable)
+    .where(eq(studioAssetsTable.projectId, project.id))
     .orderBy(asc(studioAssetsTable.createdAt));
 
   req.log.info(
@@ -423,22 +347,28 @@ router.post("/studio/assets", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Reference assets must be images" });
     return;
   }
+  const project = await activeProjectFor(req.dbUser);
+  if (!await userOwnsObject(parsed.data.objectPath, req.dbUser.id)) {
+    res.status(404).json({ error: "Uploaded image not found" });
+    return;
+  }
+  if ((parsed.data.episodeId && !await ownedEpisode(project.id, parsed.data.episodeId))
+    || (parsed.data.sceneId && !await ownedScene(project.id, parsed.data.sceneId))
+    || (parsed.data.characterId && !await ownedCharacter(project.id, parsed.data.characterId))) {
+    res.status(404).json({ error: "That episode, scene or character is not in this project" });
+    return;
+  }
   const object = await new ObjectStorageService().getObjectEntityFile(parsed.data.objectPath);
   const [objectMetadata] = await object.getMetadata();
   if (!objectMetadata.contentType?.startsWith("image/") || Number(objectMetadata.size) > 10 * 1024 * 1024) {
     res.status(400).json({ error: "Uploaded object is not a valid reference image." });
     return;
   }
-  const [project] = await db.select().from(studioProjectsTable).limit(1);
-  if (!project) {
-    res.status(404).json({ error: "Studio project not found" });
-    return;
-  }
   const [asset] = await db.transaction(async tx => {
     const created = await tx.insert(studioAssetsTable).values({ ...parsed.data, projectId: project.id }).returning();
     if (parsed.data.kind === "character-reference" && parsed.data.characterId) {
       await tx.update(studioCharactersTable).set({ referenceImageUrl: parsed.data.objectPath })
-        .where(eq(studioCharactersTable.id, parsed.data.characterId));
+        .where(and(eq(studioCharactersTable.id, parsed.data.characterId), eq(studioCharactersTable.projectId, project.id)));
     }
     return created;
   });
@@ -452,18 +382,16 @@ router.patch("/studio/project", async (req, res): Promise<void> => {
     return;
   }
 
-  const [activeProject] = await db
-    .select()
-    .from(studioProjectsTable)
-    .limit(1);
-  if (!activeProject) {
-    res.status(404).json({ error: "Studio project not found" });
+  const activeProject = await projectForRequest(req, res);
+  if (!activeProject) return;
+  if (parsed.data.activeEpisodeId !== undefined && !await ownedEpisode(activeProject.id, parsed.data.activeEpisodeId)) {
+    res.status(404).json({ error: "Episode not found" });
     return;
   }
   const [project] = await db
     .update(studioProjectsTable)
     .set(parsed.data)
-    .where(eq(studioProjectsTable.id, activeProject.id))
+    .where(and(eq(studioProjectsTable.id, activeProject.id), eq(studioProjectsTable.ownerUserId, req.dbUser!.id)))
     .returning();
 
   if (!project) {
@@ -479,9 +407,10 @@ router.post("/studio/characters", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [project] = await db.select().from(studioProjectsTable).limit(1);
-  if (!project) {
-    res.status(404).json({ error: "Studio project not found" });
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  if (parsed.data.referenceImageUrl && !await userOwnsObject(parsed.data.referenceImageUrl, req.dbUser!.id)) {
+    res.status(404).json({ error: "Reference image not found" });
     return;
   }
   const [character] = await db
@@ -502,10 +431,16 @@ router.patch("/studio/characters/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  if (parsed.data.referenceImageUrl && !await userOwnsObject(parsed.data.referenceImageUrl, req.dbUser!.id)) {
+    res.status(404).json({ error: "Reference image not found" });
+    return;
+  }
   const [character] = await db
     .update(studioCharactersTable)
     .set(parsed.data)
-    .where(eq(studioCharactersTable.id, params.data.id))
+    .where(and(eq(studioCharactersTable.id, params.data.id), eq(studioCharactersTable.projectId, project.id)))
     .returning();
   if (!character) {
     res.status(404).json({ error: "Character not found" });
@@ -520,10 +455,9 @@ router.post("/studio/scenes", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [episode] = await db
-    .select()
-    .from(studioEpisodesTable)
-    .where(eq(studioEpisodesTable.id, parsed.data.episodeId));
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  const episode = await ownedEpisode(project.id, parsed.data.episodeId);
   if (!episode) {
     res.status(404).json({ error: "Episode not found" });
     return;
@@ -555,6 +489,12 @@ router.patch("/studio/scenes/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  if (!await ownedScene(project.id, params.data.id)) {
+    res.status(404).json({ error: "Scene not found" });
+    return;
+  }
   const [scene] = await db
     .update(studioScenesTable)
     .set(parsed.data)
@@ -579,19 +519,14 @@ router.post("/studio/episodes/:id/complete", async (req, res): Promise<void> => 
     return;
   }
 
-  const [episode] = await db
-    .select()
-    .from(studioEpisodesTable)
-    .where(eq(studioEpisodesTable.id, params.data.id));
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  const episode = await ownedEpisode(project.id, params.data.id);
   if (!episode) {
     res.status(404).json({ error: "Episode not found" });
     return;
   }
 
-  const [project] = await db
-    .select()
-    .from(studioProjectsTable)
-    .where(eq(studioProjectsTable.id, episode.projectId));
   const existingScenes = await db
     .select()
     .from(studioScenesTable)
@@ -765,10 +700,9 @@ router.post("/studio/shots", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [scene] = await db
-    .select()
-    .from(studioScenesTable)
-    .where(eq(studioScenesTable.id, parsed.data.sceneId));
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  const scene = await ownedScene(project.id, parsed.data.sceneId);
   if (!scene) {
     res.status(404).json({ error: "Scene not found" });
     return;
@@ -795,6 +729,12 @@ router.patch("/studio/shots/reorder", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  if (!await ownedScene(project.id, parsed.data.sceneId)) {
+    res.status(404).json({ error: "Scene not found" });
+    return;
+  }
   const currentShots = await db
     .select()
     .from(studioShotsTable)
@@ -812,7 +752,7 @@ router.patch("/studio/shots/reorder", async (req, res): Promise<void> => {
       await tx
         .update(studioShotsTable)
         .set({ number: index + 1 })
-        .where(eq(studioShotsTable.id, id));
+        .where(and(eq(studioShotsTable.id, id), eq(studioShotsTable.sceneId, parsed.data.sceneId)));
     }
   });
   const reorderedShots = await db
@@ -832,6 +772,12 @@ router.patch("/studio/shots/:id", async (req, res): Promise<void> => {
   }
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  if (!await ownedShot(project.id, params.data.id)) {
+    res.status(404).json({ error: "Storyboard shot not found" });
     return;
   }
   const [shot] = await db
@@ -958,10 +904,9 @@ router.get("/studio/episodes/:id/video", async (req, res): Promise<void> => {
   let directory: string | undefined;
   let dialogueGenerationFailed = false;
   try {
-    const [episode] = await db
-      .select()
-      .from(studioEpisodesTable)
-      .where(eq(studioEpisodesTable.id, episodeId));
+    const project = await projectForRequest(req, res);
+    if (!project) return;
+    const episode = await ownedEpisode(project.id, episodeId);
     controller.signal.throwIfAborted();
     if (!episode) {
       res.status(404).json({ error: "Episode not found" });
@@ -1110,7 +1055,10 @@ Keep the response non-graphic, non-shaming, and non-coercive. Do not request ide
   }
 });
 
-async function loadVideoReferenceImage(objectUrl: string): Promise<VideoReferenceImage> {
+async function loadVideoReferenceImage(objectUrl: string, userId: string): Promise<VideoReferenceImage> {
+  if (!await userOwnsObject(objectUrl, userId)) {
+    throw new VideoGenerationProviderError("The selected reference is not a saved studio image.", 400);
+  }
   const objectPath = objectUrl.startsWith("/objects/")
     ? objectUrl
     : objectUrl.startsWith("/api/storage/objects/")
@@ -1147,11 +1095,9 @@ router.post("/studio/generation/shots", async (req, res): Promise<void> => {
     return;
   }
 
-  const [shot] = await db
-    .select({ id: studioShotsTable.id, referenceImageUrl: studioShotsTable.referenceImageUrl })
-    .from(studioShotsTable)
-    .where(eq(studioShotsTable.id, parsed.data.shotId))
-    .limit(1);
+  const project = await projectForRequest(req, res);
+  if (!project) return;
+  const shot = await ownedShot(project.id, parsed.data.shotId);
   if (!shot) {
     res.status(404).json({ error: "The selected storyboard shot could not be found." });
     return;
@@ -1178,12 +1124,13 @@ router.post("/studio/generation/shots", async (req, res): Promise<void> => {
   try {
     const generated = await submitVideoGeneration({
       prompt: parsed.data.prompt.trim(),
-      referenceImage: referenceImageUrl ? await loadVideoReferenceImage(referenceImageUrl) : undefined,
+      referenceImage: referenceImageUrl ? await loadVideoReferenceImage(referenceImageUrl, req.dbUser!.id) : undefined,
       aspectRatio: parsed.data.aspectRatio ?? "16:9",
       resolution: parsed.data.resolution ?? "720p",
       durationSeconds: parsed.data.durationSeconds ?? 5,
       signal: abortController.signal,
     });
+    await recordObjectOwner(generated.url, req.dbUser!.id);
     const [clip] = await db
       .insert(studioClipsTable)
       .values({

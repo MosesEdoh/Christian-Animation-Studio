@@ -280,6 +280,33 @@ export interface Project {
   activeEpisodeId: number;
 }
 
+/**
+ * starter copies the sample "The Lightbearer" season; blank starts with one empty episode
+ */
+export type ProjectCreateTemplate = typeof ProjectCreateTemplate[keyof typeof ProjectCreateTemplate];
+
+
+export const ProjectCreateTemplate = {
+  starter: 'starter',
+  blank: 'blank',
+} as const;
+
+export interface ProjectCreate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  title: string;
+  /** @maxLength 600 */
+  logline?: string;
+  /** @maxLength 120 */
+  audience?: string;
+  /** @maxLength 120 */
+  seasonLabel?: string;
+  /** starter copies the sample "The Lightbearer" season; blank starts with one empty episode */
+  template?: ProjectCreateTemplate;
+}
+
 export interface ProjectUpdate {
   title?: string;
   logline?: string;

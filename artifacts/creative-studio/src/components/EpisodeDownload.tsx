@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, LoaderCircle } from 'lucide-react';
+import { Download, LoaderCircle, Play } from 'lucide-react';
 import type { Episode } from '@workspace/api-client-react';
 import { downloadEpisodeVideo, previewEpisodeVideo, type EpisodeDownloadResult, type EpisodeVideoIssue } from '../lib/episodeDownload';
 
@@ -79,15 +79,16 @@ export function EpisodeDownload({ episode, hasClips }: { episode: Episode; hasCl
   };
 
   return (
-    <div style={{ marginTop: 10 }}>
-      <button type="button" className="btn btn-quiet"
+    <div className="episode-actions">
+      <div className="episode-buttons">
+      <button type="button" className="btn btn-quiet btn-sm"
         data-testid={`button-preview-episode-${episode.id}`}
         aria-label={`Build and preview episode ${episode.number} with character voices`}
         disabled={previewPending || pending || !hasClips} onClick={preview}>
-        {previewPending ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}
+        {previewPending ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={13} />}
         {previewPending ? 'Preparing voiced preview…' : previewUrl ? 'Rebuild voiced preview' : 'Build & preview voiced MP4'}
       </button>
-      <button type="button" className="btn btn-quiet"
+      <button type="button" className="btn btn-quiet btn-sm"
         data-testid={`button-download-episode-${episode.id}`}
         aria-label={`Download episode ${episode.number} MP4`}
         disabled={pending || previewPending || !hasClips} onClick={download}>
@@ -95,7 +96,7 @@ export function EpisodeDownload({ episode, hasClips }: { episode: Episode; hasCl
         {pending ? 'Assembling MP4…' : previewUrl ? 'Download voiced MP4' : result?.busy || result?.retryable ? 'Retry MP4' : 'Download MP4'}
       </button>
       {previewPending ? (
-        <button type="button" className="btn btn-quiet"
+        <button type="button" className="btn btn-quiet btn-sm"
           data-testid={`button-cancel-episode-preview-${episode.id}`}
           aria-label={`Cancel episode ${episode.number} preview`}
           onClick={() => previewInFlight.current?.abort()}>
@@ -103,7 +104,7 @@ export function EpisodeDownload({ episode, hasClips }: { episode: Episode; hasCl
         </button>
       ) : null}
       {pending && (
-        <button type="button" className="btn btn-quiet"
+        <button type="button" className="btn btn-quiet btn-sm"
           data-testid={`button-cancel-episode-${episode.id}`}
           aria-label={`Cancel episode ${episode.number} export`}
           onClick={() => {
@@ -115,13 +116,14 @@ export function EpisodeDownload({ episode, hasClips }: { episode: Episode; hasCl
           Cancel export
         </button>
       )}
+      </div>
       <div role="status" aria-live="polite" data-testid={`status-episode-download-${episode.id}`}>
-        <p className="row-caption" style={{ marginTop: 6 }}>
+        <p className={`episode-note${!hasClips && !pending && !previewPending && !previewError && !result?.message ? ' is-muted' : ''}`}>
           {pending ? 'Assembling available clips in story order while preparing character voices. This may take a few minutes.'
             : previewPending ? 'Building the episode, generating character voices, and preparing an in-browser preview.'
               : (previewError || result?.message) ?? (hasClips
               ? 'Saved screenplay dialogue is spoken in distinct synthetic voices matched to each character’s personality. Unavailable clips may be skipped.'
-              : 'No downloadable clips are available. Generate ready video clips with a video URL first.')}
+              : 'No downloadable clips are available yet — create ready clips on the Animation desk.')}
         </p>
         {previewError ? <p className="field-error" role="alert">{previewError}</p> : null}
         {previewUrl ? (

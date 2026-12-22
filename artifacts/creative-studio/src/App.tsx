@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { assetSrc, downloadSeriesPackage } from './lib/seriesPackage';
 import { useUser } from '@clerk/react';
@@ -6,6 +6,8 @@ import { ClerkProviderWithRoutes, ClerkQueryClientCacheInvalidator, SignInPage, 
 import { MovieExports } from './components/MovieExports';
 import { EpisodeDownload } from './components/EpisodeDownload';
 import { ChildProfilesPanel } from './components/ChildProfilesPanel';
+import { EntryLoading, EntryPanel, LandingPage, TrustedDeviceBar } from './components/EntryScreens';
+import { ProjectSwitchedContext, ProjectSwitcher } from './components/ProjectSwitcher';
 import {
   AlertTriangle,
   Aperture,
@@ -128,24 +130,28 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
 
 function Home() {
   const { isLoaded, isSignedIn } = useUser();
-  if (!isLoaded) return <p>Loading…</p>;
+  if (!isLoaded) return <EntryLoading message="Opening Frame & Faith…" />;
   if (isSignedIn) return <Redirect to="/studio" />;
-  return <main className="content-wrap" style={{ maxWidth: 620, margin: '10vh auto' }}>
-    <span className="eyebrow">FRAME & FAITH</span><h1>Your private studio</h1>
-    <p>Sign in with any verified email, then trust this browser to view scripts, references, videos, and downloads.</p>
-    <Link className="btn btn-primary" href="/sign-in" data-testid="login-btn">Sign in</Link>
-    <Link className="btn btn-quiet" href="/sign-up">Create account</Link>
-  </main>;
+  return <LandingPage />;
 }
 function StudioGate() {
+  // Bumped when the creator switches projects, so the workspace starts fresh.
+  const [projectEpoch, setProjectEpoch] = useState(0);
+  const onProjectSwitched = useCallback(() => setProjectEpoch(epoch => epoch + 1), []);
   const { user, isLoaded } = useUser();
-  if (!isLoaded) return <p>Checking private studio access…</p>;
+  if (!isLoaded) return <EntryLoading message="Checking private studio access…" />;
   if (!user) return <Redirect to="/" />;
   const authUser: AuthUser = {
     id: user.externalId ?? user.id, email: user.primaryEmailAddress?.emailAddress ?? null,
     firstName: user.firstName, lastName: user.lastName, profileImageUrl: user.imageUrl,
   };
-  return <TrustedDeviceGate><StudioWorkspace key={authUser.id} authUser={authUser} /></TrustedDeviceGate>;
+  return (
+    <TrustedDeviceGate>
+      <ProjectSwitchedContext.Provider value={onProjectSwitched}>
+        <StudioWorkspace key={`${authUser.id}:${projectEpoch}`} authUser={authUser} />
+      </ProjectSwitchedContext.Provider>
+    </TrustedDeviceGate>
+  );
 }
 
 function TrustedDeviceGate({ children }: { children: ReactNode }) {
@@ -178,38 +184,46 @@ function TrustedDeviceGate({ children }: { children: ReactNode }) {
   }
 
   if (status.isPending) {
-    return <main className="content-wrap" style={{ maxWidth: 620, margin: '10vh auto' }}>
-      <span className="eyebrow">FRAME & FAITH</span><p>Checking this browser…</p>
-    </main>;
+    return <EntryLoading message="Checking this browser…" />;
   }
   if (status.isError) {
-    return <main className="content-wrap" style={{ maxWidth: 620, margin: '10vh auto' }}>
-      <span className="eyebrow">FRAME & FAITH</span><h1>Studio access needs attention</h1>
-      <p role="alert">{status.error instanceof Error ? status.error.message : 'Use a verified email address and try again.'}</p>
-      <button className="btn btn-primary" data-testid="button-retry-device-status" onClick={() => void status.refetch()}>Retry</button>
-      <LogoutButton />
-    </main>;
+    return <EntryPanel
+      icon="alert"
+      eyebrow="Studio access"
+      title="Studio access needs attention"
+      error={status.error instanceof Error ? status.error.message : 'Use a verified email address and try again.'}
+      actions={<>
+        <button className="btn btn-primary entry-btn" data-testid="button-retry-device-status" onClick={() => void status.refetch()}>Try again</button>
+        <LogoutButton large />
+      </>}
+    >
+      <p>We couldn’t confirm this browser for the private studio.</p>
+    </EntryPanel>;
   }
   if (!status.data?.trusted) {
-    return <main className="content-wrap" style={{ maxWidth: 620, margin: '10vh auto' }}>
-      <span className="eyebrow"><ShieldCheck size={14} /> FRAME & FAITH</span>
-      <h1>Trust this browser</h1>
-      <p>Use a verified email to add this browser. Afterward, any verified email signed in here can access the same shared studio.</p>
-      {actionError && <p role="alert">{actionError}</p>}
-      <button className="btn btn-primary" data-testid="button-trust-device" disabled={enroll.isPending} onClick={() => void trustBrowser()}>
-        {enroll.isPending ? 'Trusting browser…' : 'Trust this browser'}
-      </button>
-      <LogoutButton />
-    </main>;
+    return <EntryPanel
+      eyebrow="One-time step"
+      title="Trust this browser"
+      error={actionError || undefined}
+      testId="trust-browser"
+      actions={<>
+        <button className="btn btn-primary entry-btn" data-testid="button-trust-device" disabled={enroll.isPending} onClick={() => void trustBrowser()}>
+          {enroll.isPending ? 'Trusting browser…' : 'Trust this browser'}
+        </button>
+        <LogoutButton large />
+      </>}
+    >
+      <p>Scripts, references, videos and downloads stay private to trusted browsers.</p>
+      <p>Once trusted, any verified email signed in here can open the same shared studio. You can forget this browser at any time.</p>
+    </EntryPanel>;
   }
   return <>
-    <div data-testid="trusted-device-banner" style={{ minHeight: 38, padding: '6px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, background: 'var(--surface-subtle, #f4f2ed)', borderBottom: '1px solid var(--border, #dedbd4)' }}>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><ShieldCheck size={15} /> Trusted device · {status.data.deviceLabel ?? 'This browser'}</span>
-      <button className="btn btn-quiet" data-testid="button-forget-device" disabled={revoke.isPending} onClick={() => void forgetBrowser()}>
-        {revoke.isPending ? 'Removing…' : 'Forget'}
-      </button>
-    </div>
-    {actionError && <p role="alert">{actionError}</p>}
+    <TrustedDeviceBar
+      label={status.data.deviceLabel ?? 'This browser'}
+      forgetting={revoke.isPending}
+      onForget={() => void forgetBrowser()}
+    />
+    {actionError && <p className="entry-error" role="alert" style={{ margin: 12 }}>{actionError}</p>}
     {children}
   </>;
 }
@@ -991,7 +1005,7 @@ function StudioWorkspace({ authUser }: { authUser: AuthUser }) {
   return (
     <WorkspaceFrame view={view} setView={navigateToView} project={project} authUser={authUser} authChecked={authChecked} onManageProfiles={() => setShowChildProfiles(true)}>
       {renderView()}
-      {view === 'dashboard' && project && <div className="content-wrap"><MovieExports episodes={episodes} accountId={authUser.id} projectId={project.id} /></div>}
+      {view === 'dashboard' && project && <div className="content-wrap content-wrap-follow"><MovieExports episodes={episodes} accountId={authUser.id} projectId={project.id} /></div>}
       {showProjectEditor ? (
         <ProjectEditor
           form={projectForm}
@@ -1053,9 +1067,10 @@ function WorkspaceFrame({
             <div className="brand-mark">F&F</div>
             <div>
               <div className="brand-name">FRAME &amp; FAITH</div>
-              <div className="brand-kicker">private animation room</div>
+              <div className="brand-kicker">animation studio</div>
             </div>
           </div>
+          <ProjectSwitcher project={project} />
           <div className="room-label">The room</div>
           <nav className="side-nav" aria-label="Studio views">
             {navItems.map((item) => {
@@ -1195,7 +1210,9 @@ function DashboardView({
           <p className="page-subtitle">Your writers room and animation control room, tuned for the next honest beat.</p>
         </div>
         <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <button type="button" className="btn btn-quiet" data-testid="button-export-series" onClick={exportSeries} disabled={exportPending}>
+          <button type="button" className="btn btn-quiet" data-testid="button-export-series" onClick={exportSeries} disabled={exportPending}
+            title="Scripts, shot lists, characters and references, plus assembled episode MP4s when clips are downloadable and a report for skipped or unavailable clips.">
+
             <Film size={14} /> {exportPending ? 'Packing…' : 'Download series ZIP'}
           </button>
           {exportPending && (
@@ -1209,9 +1226,6 @@ function DashboardView({
           <button type="button" className="btn btn-primary" data-testid="button-edit-project" onClick={openProjectEditor}>
             <PenLine size={14} /> Edit project card
           </button>
-          <span className="row-caption" style={{ flexBasis: '100%', textAlign: 'right' }}>
-            ZIP includes assembled episode MP4s when clips are downloadable, plus a report for skipped or unavailable clips.
-          </span>
         </div>
       </div>
       <div className="grid-hero">
@@ -1417,7 +1431,7 @@ function ScriptStudio({
                 <div className="editor-actions">
                   <button type="button" className="btn btn-sun" data-testid="button-generate-draft" onClick={runDraft} disabled={generateDraftPending}><WandSparkles size={14} /> {generateDraftPending ? 'Writing…' : 'Generate pass'}</button>
                   <button type="button" className="btn btn-quiet" data-testid="button-check-scene" onClick={runContentCheck} disabled={checkContentPending}><ShieldCheck size={14} /> {checkContentPending ? 'Checking…' : 'Audience check'}</button>
-                  <button type="button" className="btn btn-primary" data-testid="button-save-scene" onClick={saveScene} disabled={saveScenePending || !sceneHasUnsavedChanges}><Save size={14} /> {saveScenePending ? 'Saving…' : sceneHasUnsavedChanges ? 'Save script' : 'Saved'}</button>
+                  <button type="button" className={sceneHasUnsavedChanges || saveScenePending ? 'btn btn-primary' : 'btn btn-quiet btn-saved'} data-testid="button-save-scene" onClick={saveScene} disabled={saveScenePending || !sceneHasUnsavedChanges}>{sceneHasUnsavedChanges || saveScenePending ? <Save size={14} /> : <Check size={14} />} {saveScenePending ? 'Saving…' : sceneHasUnsavedChanges ? 'Save script' : 'Saved'}</button>
                 </div>
               </div>
               <div className="form-grid" style={{ marginTop: 17 }}>

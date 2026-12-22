@@ -74,3 +74,12 @@ The studio provides a dashboard, screenplay editor, AI co-writer, audience safet
 ## Pointers
 
 - See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+
+## Creator accounts (multi-user studio)
+
+- Every project has an owner (`studio_projects.owner_user_id`); each creator only sees and changes their own projects, episodes, scenes, shots, characters, clips, movies and files. Access rules live in `artifacts/api-server/src/lib/projectAccess.ts`.
+- First visit: a creator gets their own copy of the sample season. The sidebar project switcher lists, creates (blank or sample) and switches projects (`/api/studio/projects`).
+- Private files are recorded in `studio_object_owners`; `/api/storage/objects/*` serves a file only to its owner.
+- A trusted browser only opens the studio for the creator who trusted it.
+- **Projects made before accounts existed** have no owner and are hidden from everyone until `LEGACY_PROJECT_OWNER_ID` is set to that creator's Clerk `userId` session claim (their Clerk external ID, or Clerk user ID). They are claimed on that creator's next visit.
+- `pnpm test:tenancy` proves creators are isolated. It needs `TENANCY_DATABASE_URL` pointing at a disposable database whose name ends in `_test`, with the schema pushed.
